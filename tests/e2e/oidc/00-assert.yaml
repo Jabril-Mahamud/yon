@@ -1,5 +1,5 @@
 # kubectl over OIDC: a Keycloak id_token is accepted by the apiserver, and RBAC
-# follows the token's groups (yon-admins = cluster-admin, team-* = edit in
+# follows the token's groups (yon-admins = cluster-admin, team-* = workloads in
 # that project only). Uses a bare kubeconfig: the admin cert would win otherwise.
 apiVersion: kuttl.dev/v1beta1
 kind: TestAssert
