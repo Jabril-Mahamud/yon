@@ -706,6 +706,8 @@ func (s *Server) jobSpec(jobName, id, service, project string, argv []string, se
 		{"name": "GIT_CONFIG_VALUE_1", "value": "yon"},
 		{"name": "GIT_CONFIG_KEY_2", "value": "user.email"},
 		{"name": "GIT_CONFIG_VALUE_2", "value": "yon@yon.localhost"},
+		// The Job is gone in a week: Publish puts the name in the commit.
+		{"name": "YON_REQUESTED_BY", "value": literal(by)},
 	}
 	pod := map[string]any{"serviceAccountName": "yon-deployer", "restartPolicy": "Never"}
 	var mounts []map[string]any

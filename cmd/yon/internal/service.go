@@ -264,7 +264,11 @@ func Publish(root, path, msg string) error {
 	if err := RunIn(root, "git", "add", path); err != nil {
 		return err
 	}
-	if err := RunIn(root, "git", "commit", "-m", msg); err != nil {
+	commit := []string{"commit", "-m", msg}
+	if by := requestedBy(); by != "" {
+		commit = append(commit, "-m", "Requested-by: "+by)
+	}
+	if err := RunIn(root, "git", commit...); err != nil {
 		return err
 	}
 	// Another deploy may have pushed during our build: replay on top of it.
@@ -278,4 +282,15 @@ func Publish(root, path, msg string) error {
 // checkout is rarely clean.
 func Pull(root, branch string) error {
 	return RunIn(root, "git", "pull", "-q", "--rebase", "--autostash", "origin", branch)
+}
+
+// requestedBy is the UI user behind a deploy Job (jobSpec sets it from the login
+// header), as one line: anything unprintable, a newline first of all, comes out
+// quoted and escaped, so the name can't add trailers of its own.
+func requestedBy() string {
+	by := strings.TrimSpace(os.Getenv("YON_REQUESTED_BY"))
+	if q := strconv.Quote(by); q != `"`+by+`"` {
+		return q
+	}
+	return by
 }

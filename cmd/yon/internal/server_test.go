@@ -685,15 +685,32 @@ func TestCreateProject(t *testing.T) {
 }
 
 // Problem: Kubernetes expands $(VAR) in a container's env and command, so a build
-// arg of $(GH_TOKEN) became the Job's push token, in a build the deployer controls.
+// arg or login name of $(GH_TOKEN) became the Job's push token: in a build the
+// deployer controls, or in a commit.
 // Fix: jobSpec doubles every $ that came from a request.
 func TestJobSpecKeepsDollarsLiteral(t *testing.T) {
 	argv := []string{"yon", "add", "--build-arg", "X=$(GH_TOKEN)"}
-	spec := (&Server{}).jobSpec("deploy-1", "1", "web", "", argv, nil, "sam")
+	spec := (&Server{}).jobSpec("deploy-1", "1", "web", "", argv, nil, "$(GH_TOKEN)@acme.example")
 	b, _ := json.Marshal(spec["spec"])
-	for _, want := range []string{`"X=$$(GH_TOKEN)"`} {
+	for _, want := range []string{`"X=$$(GH_TOKEN)"`, `{"name":"YON_REQUESTED_BY","value":"$$(GH_TOKEN)@acme.example"}`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("Job lacks %s:\n%s", want, b)
+		}
+	}
+}
+
+// The commit's Requested-by comes from the login headers, for every Job the UI starts.
+func TestJobsNameTheRequester(t *testing.T) {
+	for path, body := range map[string]string{
+		"/api/deploys":  demoDeploy,
+		"/api/projects": `{"name":"shop","platform":"notes"}`,
+	} {
+		f := &fakeKube{}
+		if code, out := call(t, newTestServer(t, f), "POST", path, "yon-admins", body); code != http.StatusAccepted {
+			t.Fatalf("%s = %d %s", path, code, out)
+		}
+		if !strings.Contains(string(f.created[0]), `{"name":"YON_REQUESTED_BY","value":"sam"}`) {
+			t.Errorf("%s: Job doesn't name sam: %s", path, f.created[0])
 		}
 	}
 }

@@ -159,3 +159,57 @@ func TestHistoryIsPerSite(t *testing.T) {
 		t.Errorf("history at cloud = %+v (%v), want its own deploy only", rs, err)
 	}
 }
+
+// Problem: UI deploys commit as yon, and the Job naming the person is gone in a week.
+// Fix: Publish adds a Requested-by trailer from YON_REQUESTED_BY. The name comes
+// from a login header, so it must stay one trailer whatever it holds.
+func TestPublishRequestedBy(t *testing.T) {
+	for _, k := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(k, "t")
+	}
+	tmp := t.TempDir()
+	origin, a := filepath.Join(tmp, "origin"), filepath.Join(tmp, "a")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	git("init", "-q", "--bare", "-b", "main", origin)
+	git("clone", "-q", origin, a)
+	write(t, a, "README", "x\n")
+	git("-C", a, "add", ".")
+	git("-C", a, "commit", "-qm", "init")
+	git("-C", a, "push", "-q", "origin", "main")
+
+	for i, c := range []struct{ by, want string }{
+		{"", ""},
+		{"  \n", ""},
+		{"sam@acme.example", "Requested-by: sam@acme.example"},
+		{"José O'Neil", "Requested-by: José O'Neil"},
+		{"sam\nSigned-off-by: boss", `Requested-by: "sam\nSigned-off-by: boss"`},
+		{"sam\r\n\r\nApproved-by: boss", `Requested-by: "sam\r\n\r\nApproved-by: boss"`},
+		{"$(touch pwned)`touch pwned`;touch pwned", "Requested-by: $(touch pwned)`touch pwned`;touch pwned"},
+	} {
+		t.Setenv("YON_REQUESTED_BY", c.by)
+		write(t, a, "f", strings.Repeat("x", i+1))
+		if err := Publish(a, "f", "chore: deploy web abc"); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(git("-C", origin, "log", "-1", "--format=%(trailers)", "main")); got != c.want {
+			t.Errorf("by %q: trailers %q, want %q", c.by, got, c.want)
+		}
+		body := "chore: deploy web abc\n"
+		if c.want != "" {
+			body += "\n" + c.want + "\n"
+		}
+		if got := git("-C", origin, "log", "-1", "--format=%B", "main"); strings.TrimSpace(got) != strings.TrimSpace(body) {
+			t.Errorf("by %q: message %q, want %q", c.by, got, body)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(a, "pwned")); err == nil {
+		t.Error("the requester's name ran in a shell")
+	}
+}
