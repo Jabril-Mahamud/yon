@@ -20,7 +20,7 @@ service:
             value: https://github.com/Jabril-Mahamud/yon.git
       proxy:
         image:
-          ref: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5
+          ref: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
         # $(OIDC_*) expand the chart's auth: true env, which comes first.
         env:
           - name: OAUTH2_PROXY_OIDC_ISSUER_URL
