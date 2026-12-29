@@ -1,11 +1,11 @@
-// Kind's ingress-nginx (same chart and version) on the VM's host network, 80
+// Kind's ingress-nginx (same chart and version) on the server's host network, 80
 // and 443 (k3s with servicelb disabled). Not a LoadBalancer: kube-proxy would
-// DNAT a pod's call to the VM's public IP onto the controller's pod IP, which
+// DNAT a pod's call to the server's own IP onto the controller's pod IP, which
 // project egress (restrictEgress: public addresses only) refuses. On the host
-// network that call stays on a public address, so pods reach *.<domain> as
-// browsers do.
-local cloud = import 'cloud.libsonnet';
-local app = cloud.docs(importstr '../../../addons/ingress-nginx.yaml')[0];
+// network the address stays the server's (public, or platform.jsonnet's
+// frontDoor), so pods reach *.<domain> as browsers do.
+local server = import 'server.libsonnet';
+local app = server.docs(importstr '../../../addons/ingress-nginx.yaml')[0];
 std.mergePatch(app, { spec: { source: { helm: { valuesObject: { controller: {
   hostNetwork: true,
   // hostNetwork pods default to the node's resolver, which can't see Services
@@ -19,5 +19,5 @@ std.mergePatch(app, { spec: { source: { helm: { valuesObject: { controller: {
   service: { type: 'ClusterIP' },
   // No LoadBalancer fills the Ingress status, so name the domain: else ArgoCD
   // keeps every Ingress Progressing
-  extraArgs: { 'publish-status-address': cloud.domain },
+  extraArgs: { 'publish-status-address': server.domain },
 } } } } } })

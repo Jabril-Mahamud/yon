@@ -23,8 +23,8 @@ A personal project, developed in the open.
 
 - **Kind sandbox** (your machine): the place to try it. Follow the quick start.
 - **[k3s](docs/k3s.md)** (an always-on machine at home): in daily use by the author.
-- **[Cloud](clusters/cloud/README.md)** (one VM): rehearsed locally, never run on a real VM, and **not ready for the internet**. Its ingress controller, ingress-nginx, is archived upstream and gets no more security fixes.
-- ingress-nginx, which routes all traffic, is archived upstream and gets no more fixes. It has to be replaced before the cloud profile faces the internet.
+- **[Server](clusters/server/README.md)** (a business's own YON on one Ubuntu machine: [in the cloud](clusters/server/README.md#in-the-cloud), [on-prem](clusters/server/README.md#on-your-own-server) or [both](clusters/server/README.md#both-hybrid)): the cloud half was rehearsed locally, the on-prem half and running both only tested statically. Never run on a real machine, needs a release after v0.2.0, and **not ready for the internet**.
+- ingress-nginx, which routes all traffic, is archived upstream and gets no more fixes. It has to be replaced before a server faces the internet.
 
 ## Quick start
 
@@ -161,14 +161,14 @@ yon project create team-alpha                # pushes platforms/sandbox/projects
 export KUBECONFIG=$PWD/team-alpha.kubeconfig   # logs in via Keycloak (kubelogin); edit rights in team-alpha only
 ```
 
-Project services live in `platforms/<platform>/projects/<project>/services/<svc>/` (same `service.yaml` + `local/values.yaml` as platform services) and deploy into the project's namespace. Quota defaults are in `charts/yon-project/values.yaml`; override any key under `project.quota` in the project's `project.yaml`.
+Project services live in `platforms/<platform>/projects/<project>/services/<svc>/` (same `service.yaml` + `local/values.yaml` as platform services; on a server the folder is its [site](clusters/server/README.md#both-hybrid)'s) and deploy into the project's namespace. Quota defaults are in `charts/yon-project/values.yaml`; override any key under `project.quota` in the project's `project.yaml`.
 
 ## Stack
 
 - **ArgoCD**: GitOps sync
 - **Crossplane + provider-sql**: per-service Postgres through a `YonPostgres` claim (XRD + Composition, CNPG behind it)
 - **CloudNativePG**: in-cluster Postgres
-- **cert-manager**: TLS for every Ingress from the local CA
+- **cert-manager**: TLS for every Ingress from the local CA, or Let's Encrypt on a server
 - **ExternalSecrets** + **Reloader**: secrets, with restarts on change
 - **ingress-nginx**: routing
 - **kube-prometheus-stack**: metrics + dashboards

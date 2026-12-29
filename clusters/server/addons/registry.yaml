@@ -1,6 +1,6 @@
-# yon-registry on a cloud VM, one store behind two ports:
+# yon-registry on a server, one store behind two ports:
 # - 5000, read-only: pods pull localhost:5001/<image> through it.
-#   clusters/cloud/cloud-init.yaml (registries.yaml) points the VM's containerd
+#   clusters/server/bootstrap.sh (registries.yaml) points the server's containerd
 #   at this Service's fixed ClusterIP. No login, so it must never take a write.
 # - 5001, pushes: only for the certificate buildkitd holds (buildkit.jsonnet).
 #   Otherwise any app could replace another's image, or YON's own.

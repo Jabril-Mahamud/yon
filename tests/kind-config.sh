@@ -55,7 +55,7 @@ grep_check "kind-up points the node (apiserver) at the ingress for keycloak.yon.
 # OIDC: kind-up writes the apiserver's JWT authenticator (reloaded live).
 grep_check "apiserver trusts the Keycloak yon realm" \
   'url: https://keycloak\.\$DOMAIN/realms/yon' scripts/kind-up.sh
-grep_check "Kind's and k3s's domain is yon.localhost (cloud sets its own)" '^DOMAIN=yon\.localhost$' scripts/kind-up.sh
+grep_check "Kind's and k3s's domain is yon.localhost (a server sets its own)" '^DOMAIN=yon\.localhost$' scripts/kind-up.sh
 grep_check "tokens must be for the kubernetes client" 'audiences: \[kubernetes\]' scripts/kind-up.sh
 grep_check "users and groups get an oidc: prefix (can't collide with system:)" \
   'groups: \{ claim: groups, prefix: "oidc:" \}' scripts/kind-up.sh

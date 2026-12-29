@@ -1,8 +1,8 @@
-// Kind's buildkitd (addons/yon-system/buildkit.yaml), pushing to the cloud
+// Kind's buildkitd (addons/yon-system/buildkit.yaml), pushing to the server
 // registry's certificate-only port and with a build network that reaches the
 // internet and nothing private. Dockerfile RUN steps run other people's code in
 // buildkitd's own network, so the policy below is what stands between them and
-// the API server, other apps, the tailnet and the provider's metadata address.
+// the API server, other apps, the LAN, the tailnet and the provider's metadata address.
 local docs = std.parseYaml(importstr '../../../addons/yon-system/buildkit.yaml');
 local toml = |||
   # Reads: plain http, like the node's own pulls
@@ -47,7 +47,7 @@ local patch(d) =
       },
       { to: [{ podSelector: { matchLabels: { app: 'registry' } } }], ports: [{ port: 5000, protocol: 'TCP' }, { port: 5001, protocol: 'TCP' }] },
       {
-        // Web ports only: the VM's own public address also answers on the API server's
+        // Web ports only: the server's own public address also answers on the API server's
         to: [{ ipBlock: { cidr: '0.0.0.0/0', except: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '100.64.0.0/10', '169.254.0.0/16'] } }],
         ports: [{ port: 80, protocol: 'TCP' }, { port: 443, protocol: 'TCP' }],
       },

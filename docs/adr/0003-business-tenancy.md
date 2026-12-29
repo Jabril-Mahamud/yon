@@ -3,7 +3,7 @@
 - Status: deferred (2026-12-01): the design to build when the first outside user or business arrives, not before. Until then YON runs shared platforms only.
 - Date: 2026-12-01
 - Amended 2026-12-18:
-  - **Hetzner for now.** Each business gets its own Hetzner Cloud account and VM, running `yon up --target cloud` (`clusters/cloud.yaml`); the AWS layout below waits.
+  - **Hetzner for now.** Each business gets its own Hetzner Cloud account and VM, running `yon up --target server` (`clusters/server.yaml`); the AWS layout below waits.
   - **Its own Keycloak.** Each business runs Keycloak in its own cluster (the cloud profile's realm: one owner, TOTP for every user, no self-registration), not a realm on the operator's Keycloak, which is Tailscale-only. That replaces "Identity" under "Shared on purpose".
   - The homelab stays separate and keeps its own profile.
 

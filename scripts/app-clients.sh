@@ -13,16 +13,17 @@ YON_HOME=${YON_HOME:-$HOME/.config/yon}
 # Not keycloak.env: that feeds keycloak-secrets, which has Reloader, so a new
 # key would restart Keycloak and wipe the clients this just made.
 SECRETS=$YON_HOME/app-clients.env
-# Same target file the CLI reads (internal.Context): k3s, cloud or Kind.
+# Same target file the CLI reads (internal.Context): k3s, server or Kind.
 case "$(cat "$YON_HOME/target" 2>/dev/null || true)" in
   k3s) CONTEXT=k3s ;;
-  cloud) CONTEXT=cloud ;;
+  server) CONTEXT=server ;;
   *) CONTEXT=kind-yon ;;
 esac
-# cloud: hosts are <name>.<domain>, and only the business's platform syncs
-# (kind-up.sh exports both)
+# server: hosts are <name>.<domain>, and only the business's platform syncs,
+# from its site's folders (kind-up.sh exports all three)
 DOMAIN=${YON_DOMAIN:-$(cat "$YON_HOME/domain" 2>/dev/null || true)}
 PLATFORM=${YON_PLATFORM:-$(cat "$YON_HOME/platform" 2>/dev/null || true)}
+SITE=${YON_SITE:-$(cat "$YON_HOME/site" 2>/dev/null || echo local)}
 KC=(kubectl --context "$CONTEXT")
 # k3s: its platforms and realm live in their own repo (kind-up.sh, YON_HOMELAB)
 if [ "$CONTEXT" = k3s ]; then cd "${YON_HOMELAB:-$(cat "$YON_HOME/homelab")}"; fi
@@ -43,7 +44,7 @@ kcadm() { # script [args...]: sh in the Keycloak pod with kc() logged in; stdin 
   # kcadm runs in the pod: plain http to itself, and the admin password never leaves the cluster
   "${KC[@]}" -n keycloak exec -i deploy/keycloak -- sh -c '
     kc() { /opt/keycloak/bin/kcadm.sh "$@" --config /tmp/kcadm.config; }
-    # Retried: yon-pg restarts once when cloud backups turn on, and Keycloak fails logins meanwhile
+    # Retried: yon-pg restarts once when server backups turn on, and Keycloak fails logins meanwhile
     for i in $(seq 30); do
       kc config credentials --server http://localhost:8080 --realm master \
         --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 && break
@@ -53,13 +54,13 @@ kcadm() { # script [args...]: sh in the Keycloak pod with kc() logged in; stdin 
 }
 
 realm_import() { # partialImport JSON on stdin
-  if [ "$CONTEXT" != cloud ]; then kcadm 'kc create partialImport -r yon -f - >/dev/null'; return; fi
-  # cloud: users are real and enrol TOTP, so an OVERWRITE (which re-creates
+  if [ "$CONTEXT" != server ]; then kcadm 'kc create partialImport -r yon -f - >/dev/null'; return; fi
+  # server: users are real and enrol TOTP, so an OVERWRITE (which re-creates
   # them) would wipe their second factor and password every yon up: users and
   # groups (names only, and overwriting one drops its members) are SKIP, so only
   # missing ones land. Clients hold no user state: OVERWRITE, so realm.jsonnet
   # edits reach the live realm (their sessions end, as on Kind and k3s).
-  # shortcut: an edit to an existing user (email, groups) doesn't reach a cloud
+  # shortcut: an edit to an existing user (email, groups) doesn't reach a server's
   # realm; change it in the console.
   local p; p=$(cat)
   jq '{ifResourceExists: "SKIP", users, groups}' <<<"$p" | kcadm 'kc create partialImport -r yon -f - >/dev/null'
@@ -81,8 +82,8 @@ realm_sync() { # realm.yaml's users, groups and clients over the live realm
          | .clients |= map(.directAccessGrantsEnabled = false) else . end |
        walk(if type == "string" then gsub("\\$\\{(?<v>[A-Z_]+)\\}"; $ENV[.v]) else . end)') |
     realm_import
-  # cloud: realm settings aren't in a partial import, so they're enforced here
-  if [ "$CONTEXT" = cloud ]; then
+  # server: realm settings aren't in a partial import, so they're enforced here
+  if [ "$CONTEXT" = server ]; then
     kcadm 'kc update realms/yon -s registrationAllowed=false -s bruteForceProtected=true
       kc update authentication/required-actions/CONFIGURE_TOTP -r yon -s enabled=true -s defaultAction=true'
   fi
@@ -128,8 +129,10 @@ client() { # service-dir
   if [ -f "$dir/k3s/values.yaml" ]; then
     [ "$CONTEXT" = k3s ] && vals=("$dir/k3s/values.yaml") || vals=("$dir/local/values.yaml")
   fi
+  # A server registers only its own site's hosts (yon-ui, YON's own, has just local/)
+  if [ "$CONTEXT" = server ] && [[ $dir == platforms/* ]]; then vals=("$dir/$SITE/values.yaml"); fi
   hosts=$(yq -r '.service.endpoints.internal.hosts[]?' "${vals[@]}" | sed 's/:8080$//')
-  if [ "$CONTEXT" = cloud ]; then hosts=$(sed "s/yon\.localhost\$/$DOMAIN/" <<<"$hosts"); fi
+  if [ "$CONTEXT" = server ]; then hosts=$(sed "s/yon\.localhost\$/$DOMAIN/" <<<"$hosts"); fi
   client_json "$id" "$secret" "$hosts" | kcadm '
     uuid=$(kc get clients -r yon -q clientId="$1" --fields id --format csv --noquotes)
     if [ -n "$uuid" ]; then kc update "clients/$uuid" -r yon -f -; else kc create clients -r yon -f - >/dev/null; fi
@@ -142,9 +145,11 @@ if [ $# -eq 0 ]; then
   SYNC=1
   # addons/yon-system/*: yon-ui, on both clusters
   globs=(platforms/*/services/*/service.yaml platforms/*/projects/*/services/*/service.yaml addons/yon-system/*/service.yaml)
-  # cloud: the business's platform and the YON UI (clusters/cloud/addons/hosts.jsonnet), nothing else
-  [ "$CONTEXT" != cloud ] || globs=("platforms/$PLATFORM"/services/*/service.yaml "platforms/$PLATFORM"/projects/*/services/*/service.yaml addons/yon-system/yon-ui/service.yaml)
+  # server: the business's platform and the YON UI (clusters/server/addons), nothing else
+  [ "$CONTEXT" != server ] || globs=("platforms/$PLATFORM"/services/*/service.yaml "platforms/$PLATFORM"/projects/*/services/*/service.yaml addons/yon-system/yon-ui/service.yaml)
   for f in "${globs[@]}"; do
+    # Not at this site: no app, so no client
+    if [ "$CONTEXT" = server ] && [[ $f == platforms/* ]] && [ ! -f "$(dirname "$f")/$SITE/values.yaml" ]; then continue; fi
     if [ -f "$f" ] && [ "$(yq -r '.service.auth' "$f")" = true ]; then set -- "$@" "$(dirname "$f")"; fi
   done
 fi

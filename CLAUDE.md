@@ -1,7 +1,7 @@
 # YON — repo guidelines
 
 ## What this is
-A self-hosted k8s deployment platform. Point it at a repo (or `yon new` one), it ships. Built on ArgoCD, Keycloak, cert-manager, Crossplane, CloudNativePG, ExternalSecrets, ingress-nginx, kube-prometheus-stack, Loki, Tempo, and Railpack. It runs on Kind (the sandbox), one cloud VM (`--target cloud`) or the host's k3s (`--target k3s`).
+A self-hosted k8s deployment platform. Point it at a repo (or `yon new` one), it ships. Built on ArgoCD, Keycloak, cert-manager, Crossplane, CloudNativePG, ExternalSecrets, ingress-nginx, kube-prometheus-stack, Loki, Tempo, and Railpack. It runs on Kind (the sandbox), a business's own server, rented or on-prem (`--target server`), or the host's k3s (`--target k3s`).
 
 ## Vocabulary
 Full list in `GLOSSARY.md`; decision in `docs/adr/0001-platform-model.md`.
@@ -10,6 +10,7 @@ Full list in `GLOSSARY.md`; decision in `docs/adr/0001-platform-model.md`.
 - **Project** — one product = one namespace with RBAC, quotas, network policies (`platforms/<p>/projects/<project>/project.yaml`)
 - **Service** — one deployable thing (`.../services/<name>/service.yaml`)
 - **Environment** — deployment target. Today one, labelled `dev` in the UI (values in `local/values.yaml`)
+- **Site** — one server's settings folder in the shared repo: `<service>/<site>/values.yaml`. A server runs only services that have its site's folder. `local` on Kind, k3s and by default
 - **Addons** — YON infrastructure (ArgoCD, Crossplane, etc.)
 - **Deployment flow** — feature branch → `main` (live)
 - "Tenant" is retired: projects replaced tenants (ADR 0001)
@@ -18,9 +19,10 @@ Full list in `GLOSSARY.md`; decision in `docs/adr/0001-platform-model.md`.
 ## Repo structure
 ```
 clusters/kind.yaml            ← root app (tracks main), applied by kind-up.sh
-clusters/cloud.yaml           ← cloud roots (one business's VM, yon up --target cloud): addons/ minus Kind's hosts, plus clusters/cloud/addons/
-clusters/cloud/addons/        ← cloud overlay: .jsonnet rewrite shared addons for YON_DOMAIN / YON_PLATFORM (extVars from kind-up), ingress-nginx on the host network, in-cluster registry, yon-ui (a pinned release tag, built by a Job on its buildkitd; deploy Jobs get YON_TARGET=cloud), enforced hardening (Pod Security restricted, restrictEgress, no guard grants).
-clusters/cloud/README.md      ← fresh-VM steps: kind-up writes the VM user data (clusters/cloud/cloud-init.yaml: Tailscale, registry mirror, k3s with apiserver OIDC) and fetches the kubeconfig over Tailscale SSH, kubelogin
+clusters/server.yaml          ← server roots (one business's machine, yon up --target server): addons/ minus Kind's hosts, plus clusters/server/addons/
+clusters/server/release       ← the one tag of this repo a server runs: charts, addons and the UI image. Cut each release with this file set to its own tag
+clusters/server/addons/       ← server overlay: .jsonnet rewrite shared addons for the server's settings (domain, platform, site, issuer, admin-cidrs, release: extVars from kind-up), ingress-nginx on the host network, in-cluster registry, yon-ui (built by a Job on its buildkitd; deploy Jobs get YON_TARGET=server), enforced hardening (Pod Security restricted, restrictEgress, no guard grants).
+clusters/server/README.md     ← the guide: cloud, on-prem, both. kind-up fills in clusters/server/bootstrap.sh (k3s with registry mirror and apiserver OIDC, Tailscale unless admin-ssh is set) and fetches the kubeconfig over SSH as context server
 addons/                       ← one ArgoCD Application per addon, sync-waved
   services.yaml               ← ApplicationSet: platforms/sandbox/services/* → charts/yon-service
   projects.yaml               ← ApplicationSet: platforms/sandbox/projects/* → charts/yon-project
@@ -28,12 +30,13 @@ addons/                       ← one ArgoCD Application per addon, sync-waved
   yon-postgres/             ← YonPostgres XRD + CNPG Composition (services claim a DB)
   keycloak/                   ← OIDC provider: yon realm (groups, users, clients)
   project-guard.yaml          ← ValidatingAdmissionPolicy: hostPath/hostPort/privileged per project namespace grants
+  host-guard.yaml             ← ValidatingAdmissionPolicy: the hostnames a namespace may serve (project.hosts, service.hosts)
   yon-system/               ← buildkitd + deploy Job RBAC, yon-ui (service.yaml, Kind's values, RBAC)
 platforms/<platform>/         ← services/<svc>/ (service.yaml + local/values.yaml), projects/<project>/project.yaml (+ services/<svc>/), and addons/ (its own dashboards, alerts, RBAC: plain manifests)
   sandbox/                    ← Kind only (team-alpha/beta fixtures); yon add / project create write here on Kind
 charts/yon-service/         ← renders a service (Deployment, Ingress, DB, ExternalSecret)
 charts/yon-project/         ← renders a project (ns, RBAC, quota, netpol)
-docs/business-template/      ← skeleton of a business's own repo: its platform + ApplicationSets pinning these charts by tag
+docs/business-template/      ← skeleton of a business's own repo: its platform + ApplicationSets, which each server gives its own settings and release
 cmd/yon/                    ← the CLI (cobra); internal/templates/ = yon new starter
 web/                          ← YON UI (React + Vite + TanStack Router/Query); builds into cmd/yon/internal/ui/dist, embedded by `yon serve`
 scripts/kind-up.sh            ← cluster bring-up (yon up): registry, auth config, kind or k3s, ArgoCD
@@ -45,9 +48,9 @@ mise.toml                     ← railpack + kuttl versions
 ```
 
 ## Workflow
-- Feature branch → PR into `main` → merge only after CI is green. If the repo has CI (GitHub Actions check runs on the PR), **never merge until every check has passed**: wait for the checks, `gh pr checks <n>` must be all-pass, and a red or pending check blocks the merge. No admin override, no merge on a red build, no "tests pass locally, ship it". Every cluster tracks `main`, so a merge is live. Risky platform changes: try them on the Kind sandbox first.
-- `main` is the only long-lived branch (since 2026-12): every cluster tracks it, so a merge is live. Bots push deploy commits (`chore: deploy …`) straight to it.
-- Charts are versioned (semver): any change under `charts/<chart>/` bumps its `Chart.yaml` `version` (`tests/chart-version.sh` fails otherwise; patch for fixes, minor for new values, major when existing values break). The release to `main` tags each new version `<chart>-v<version>` (`.github/workflows/chart-tags.yml`), which business repos pin (`docs/business-template`). Never move a tag; by hand it is `git tag yon-service-v0.2.0 origin/main && git push origin yon-service-v0.2.0`
+- Feature branch → PR into `main` → merge only after CI is green. If the repo has CI (GitHub Actions check runs on the PR), **never merge until every check has passed**: wait for the checks, `gh pr checks <n>` must be all-pass, and a red or pending check blocks the merge. No admin override, no merge on a red build, no "tests pass locally, ship it". Kind and k3s track `main`, so a merge is live (servers run a release tag). Risky platform changes: try them on the Kind sandbox first.
+- `main` is the only long-lived branch (since 2026-12): Kind and k3s track it, so a merge is live there; servers run `clusters/server/release`. Bots push deploy commits (`chore: deploy …`) straight to it.
+- Charts are versioned (semver): any change under `charts/<chart>/` bumps its `Chart.yaml` `version` (`tests/chart-version.sh` fails otherwise; patch for fixes, minor for new values, major when existing values break). The release to `main` tags each new version `<chart>-v<version>` (`.github/workflows/chart-tags.yml`), which repos that follow a single chart pin; a server follows `clusters/server/release` instead. Never move a tag; by hand it is `git tag yon-service-v0.2.0 origin/main && git push origin yon-service-v0.2.0`
 - Before merging: `tests/*.sh` (not `tests/e2e.sh`), `go test ./...` in `cmd/yon`; `tests/e2e.sh` runs the full suite on the Kind sandbox.
 
 ## Rules
@@ -57,7 +60,7 @@ mise.toml                     ← railpack + kuttl versions
 - Tests first (TDD): write the test, watch it fail, implement.
 - Gotchas go in `.claude/gotchas.md` the moment something breaks.
 - Comment the WHY, not the WHAT.
-- Kind is the sandbox: try an app (`yon add` on a branch) or a risky platform change (addons, charts, kind-up, RBAC) there before raising a PR. Cluster differences live in per-cluster values and overlays (`local/values.yaml`, `clusters/`), never hardcoded. A k3s install's config and platforms live in their own repo (`YON_HOMELAB`); a business's in a copy of `docs/business-template`.
+- Kind is the sandbox: try an app (`yon add` on a branch) or a risky platform change (addons, charts, kind-up, RBAC) there before raising a PR. Cluster differences live in per-cluster values and overlays (`<site>/values.yaml`, `clusters/`), never hardcoded. A k3s install's config and platforms live in their own repo (`YON_HOMELAB`); a business's in a copy of `docs/business-template`.
 - Use this vocabulary in all docs and code.
 
 ## v1 gotchas (bake these in, don't rediscover)
@@ -90,8 +93,8 @@ mise.toml                     ← railpack + kuttl versions
 13. Keycloak keeps its realm in Postgres (YonPostgres `keycloak` on yon-pg): `--import-realm` only seeds an empty DB, and realm.yaml edits apply on the next `yon up` (app-clients.sh overwrites its users, groups and clients; sessions end, app clients stay; deletions don't propagate). Users need fixed `id`s, or `sub` changes and Grafana can't match its users. Roles come from groups only (`oidc:` prefix on the apiserver)
 15. A failing auto-sync retries the revision it started on, not the newest commit: a fix merged mid-retry waits for the retries to run out
 16. ArgoCD reaches another Kind cluster by container name (`kind get kubeconfig --internal`), never via 127.0.0.1
-17. ArgoCD reads the YON repo without credentials, or for a private one through the `yon-repo-creds` repo-creds secret (url prefix = `origin`'s owner) that kind-up writes from `$YON_HOME/github-token` (fine-grained PAT, Contents read-only, never in git). No token file = the secret is removed on Kind and cloud, kept on k3s. On Kind the manifests must name `origin`: `scripts/use-fork.sh`, and kind-up checks the pushed `main`
-18. Target lives in `$YON_HOME/target` (`kind`/`k3s`); CLI and scripts pick the kubectl context from it. `yon down` refuses on k3s (host's cluster). Kind and k3s can't run at once (8080, 127.0.0.1:443)
+17. ArgoCD reads the YON repo without credentials, or for a private one through the `yon-repo-creds` repo-creds secret (url prefix = `origin`'s owner) that kind-up writes from `$YON_HOME/github-token` (fine-grained PAT, Contents read-only, never in git). No token file = the secret is removed on Kind and servers, kept on k3s. On Kind the manifests must name `origin`: `scripts/use-fork.sh`, and kind-up checks the pushed `main`
+18. Target lives in `$YON_HOME/target` (`kind`/`k3s`/`server`); CLI and scripts pick the kubectl context from it. `yon down` refuses on k3s (host's cluster). Kind and k3s can't run at once (8080, 127.0.0.1:443)
 20. Keycloak has no fixed hostname (`KC_HOSTNAME_STRICT=false`): `iss` is the request's host. Host clients (apiserver, ArgoCD, Grafana, kubectl) use `keycloak.yon.localhost`; phone/LAN logins (oauth2-proxy) use `keycloak.home` (k3s Ingress: `/realms/yon` + `/resources` only). A refresh token only works at the host that issued it: never mix the two names in one client
 21. Guard (root) and a k3s install's own apps (root-k3s) aren't wave-ordered across roots: check the binding exists before a project pod needs it
 22. kubelet pulls images serially: one hung docker.io pull leaves every other pod in ContainerCreating. `docker exec yon-control-plane systemctl restart kubelet`

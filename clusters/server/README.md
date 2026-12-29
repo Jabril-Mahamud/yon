@@ -1,0 +1,167 @@
+# Server profile: one business on one machine
+
+`yon up --target server` runs one business's own YON on a single Ubuntu machine: a rented VM, a box in the office, or one of each. They run the same thing and differ only in settings. Roots: `clusters/server.yaml`. Overlay: `addons/` here.
+
+- [In the cloud](#in-the-cloud): Let's Encrypt certificates, Tailscale for the admin.
+- [On your own server](#on-your-own-server): your own CA and plain SSH; nothing about it has to be public.
+- [Both (hybrid)](#both-hybrid): two servers, one repo.
+
+**Not run on a real machine yet, and not ready for the internet**: see [Status](#status).
+
+## Settings
+
+One file each in `$YON_HOME`, or the environment variable. Never in git. `yon up` checks every value and stops at a bad one.
+
+| File | Env | Meaning | Default |
+|:--|:--|:--|:--|
+| `domain` | `YON_DOMAIN` | apps live at `<name>.<domain>` | required |
+| `platform` | `YON_PLATFORM` | the business's platform | required |
+| `site` | `YON_SITE` | which settings folder this place uses: `<service>/<site>/values.yaml` | `local` |
+| `issuer` | `YON_ISSUER` | `letsencrypt`, `letsencrypt-staging` (a first try: no rate limits, untrusted certs, so logins fail) or `yon-ca` (your own CA) | `letsencrypt` |
+| `acme-email` | `YON_ACME_EMAIL` | the owner's email, and where Let's Encrypt writes | required; `owner@<domain>` with `yon-ca` |
+| `admin-ssh` | `YON_ADMIN_SSH` | `user@host`: how `yon up` reaches the machine | `root@yon-<platform>` over Tailscale |
+| `admin-cidrs` | `YON_ADMIN_CIDRS` | networks allowed to Keycloak's admin pages, comma-separated. Replaces the default, so list all you need | the Tailscale ranges and loopback |
+
+Start every site with a `YON_HOME` and a kubeconfig of its own, because each one's kubectl context is called `server`:
+
+```sh
+export YON_HOME=~/.config/yon-<platform> KUBECONFIG=~/.config/yon-<platform>/kubeconfig
+mkdir -p $YON_HOME && cd $YON_HOME
+echo <domain> > domain; echo <platform> > platform
+(umask 077; read -rsp 'read token: ' T; printf %s "$T" > github-token)        # only for a private YON repo: Contents read-only
+(umask 077; read -rsp 'push token: ' T; printf %s "$T" > github-push-token)   # optional: deploys from the UI
+```
+
+Optional, also read on every `yon up`:
+- **Backups** (strongly advised; `yon up` warns while they're off): `backup-s3/` with `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` and `GPG_PUBLIC_KEY` files ([server-backups](../../docs/agents/server-backups.md)).
+- **Business repo** ([template](../../docs/business-template/README.md)): `echo <https url> > business-repo`, plus `business-token` (read-only) if it's private. `yon up` adds the ArgoCD repo secret and an Application `business` that syncs its `argocd/` dir with this server's settings.
+
+## In the cloud
+
+You need a domain whose DNS you control, a Tailscale account (your machine already on the tailnet) and a VM provider account. Kube and SSH go over Tailscale only; the internet sees 80 and 443.
+
+1. **Settings.** On top of the ones above:
+   ```sh
+   echo ops@<domain> > acme-email; echo letsencrypt-staging > issuer
+   # Tailscale admin > Settings > Keys: one-off (not reusable), expires in 1h: create the VM within the hour. It lands in the VM's user data.
+   (umask 077; read -rsp 'tailscale key: ' T; printf %s "$T" > tailscale-authkey)
+   ```
+2. **Bootstrap script.** Run `yon up --target server` from the YON checkout. With no `server` context yet, it writes `$YON_HOME/bootstrap.sh` ([`bootstrap.sh`](bootstrap.sh) filled in) and stops. The script joins the tailnet, writes k3s's config (registry mirror, no traefik or servicelb, logins through `https://keycloak.<domain>`) and installs k3s.
+3. **VM.** Create an Ubuntu LTS VM (x86_64 or arm64, 4 vCPU; 8 GB at the very least, since YON alone uses about 7 GB; 16 GB leaves room for apps) and paste the whole script as its user data (Hetzner: *Cloud config*; DigitalOcean, AWS, Vultr: *User data*). Firewall: inbound TCP 80 and 443 only. Delete the file once the VM is up.
+4. **DNS.** `*.<domain>` A record to the VM's public IP (and AAAA if it has IPv6).
+5. **Bring-up.** Run `yon up --target server` again once `yon-<platform>` shows on the tailnet (2 to 5 minutes). It fetches the kubeconfig over Tailscale SSH (if your tailnet policy uses SSH *check* mode, run `ssh root@yon-<platform>` once first), installs ArgoCD, syncs the addons and seeds the realm.
+6. **Real certs.** Once the hosts answer with staging certs, `echo letsencrypt > $YON_HOME/issuer` and run `yon up` again.
+
+**Where providers differ:**
+- **Firewall.** Hetzner, DigitalOcean and AWS filter outside the VM (a firewall or security group: open 80 and 443). Oracle's Ubuntu images also ship host iptables rules that drop 80/443: allow them on the VM too.
+- **ARM.** arm64 should work (Hetzner CAX, AWS Graviton, Oracle Ampere): every image YON runs is multi-arch, and app images build on the server itself.
+- **IPv6.** An IPv6-only VM can't reach GitHub, which ArgoCD and the builds clone from: keep a public IPv4. Add an AAAA record only if 80 and 443 are open on IPv6 too.
+- **Hostname.** Tailscale names the VM `yon-<platform>`; for another name, `echo <name> > $YON_HOME/vm` before step 2.
+
+## On your own server
+
+You need an Ubuntu machine on x86_64 or arm64 (4 cores, 16 GB) with nothing else on ports 80, 443 and 6443, SSH to it as root or as a user with passwordless sudo, and a DNS server your users' machines ask. It needs outbound internet for images and git; nothing has to reach it from outside.
+
+1. **Settings.** On top of the ones above, with your own names and networks:
+   ```sh
+   echo yon-ca > issuer                                # no Let's Encrypt, no email
+   echo admin@192.168.1.10 > admin-ssh                 # no Tailscale; kubectl uses this host too, on 6443
+   echo 192.168.1.0/24,127.0.0.1/32 > admin-cidrs      # who may open Keycloak's admin pages
+   ```
+   Pick the issuer and the address before the next step: both go into the machine's k3s config. To change them later, edit `/etc/rancher/k3s/config.yaml` there (`oidc-ca-file`, `tls-san`), restart k3s, and rerun `yon up`. Don't put the pods' own range (`10.42.0.0/16`) inside `admin-cidrs`: every app could then open the admin pages.
+2. **Bootstrap.** `yon up --target server` writes `$YON_HOME/bootstrap.sh`, the same script a cloud VM gets as user data, minus Tailscale and plus your CA's certificate. Run it on the machine as root, then delete it:
+   ```sh
+   scp $YON_HOME/bootstrap.sh admin@192.168.1.10: && ssh -t admin@192.168.1.10 sudo bash bootstrap.sh
+   ```
+   It refuses a machine that already has a k3s config of its own.
+3. **Network.** In your DNS, point `*.<domain>` at the machine. The machine itself must resolve it too: ArgoCD, Grafana and the Kubernetes API log in at `https://keycloak.<domain>`. Let users reach 80 and 443, and only admins 22 and 6443.
+4. **Bring-up.** Run `yon up --target server` again.
+5. **Trust the CA.** `$YON_HOME/ca/ca.crt` signs every address. Install it in your users' browsers or device management. Never share `ca.key` beside it: whoever has it can fake any site to those users. Keep a copy somewhere safe, because losing `$YON_HOME` means a new CA to trust.
+
+Apps in the cluster don't trust that CA by themselves (as on the Kind sandbox): one that calls `https://keycloak.<domain>` itself needs the CA in its image.
+
+A machine the internet can reach on port 80 can use `letsencrypt` instead, and one on your tailnet can leave `admin-ssh` out: the settings are independent.
+
+## Both (hybrid)
+
+Two servers, one business repo. Each is a complete YON of its own: its own Keycloak, databases, secrets and backups. Nothing is shared or copied between them but git.
+
+- **One site name each.** Same `platform` and `business-repo`, a different `domain` and `site` (say `cloud` and `office`), and a `YON_HOME` and `KUBECONFIG` each. `yon up` refuses to bring one site up on the other's cluster.
+- **A service runs where it has a folder.** `service.yaml` is shared; `<service>/<site>/values.yaml` holds that place's hosts and image. With both folders it runs at both, with one at one. Projects (`project.yaml`) exist at both.
+- **Take a service off a site with `yon rm`**, run against that site. Deleting its folder by hand makes ArgoCD drop the app but leaves the app's pods and database running, on purpose: a bad commit can't delete data.
+- **Each builds its own images** into its own registry, so deploy to each site.
+- **One release each.** Upgrade one site, look, then the other.
+
+## Releases
+
+[`release`](release) holds one tag of this repo. Addons, charts and the YON UI image all come from it, so nothing merged here reaches a server until you say so. Only the business's own `platforms/` files are read from `main`.
+
+To upgrade, check out the newer tag in your YON checkout and run `yon up --target server`. `YON_RELEASE=<tag or commit>` overrides the file for a rehearsal.
+
+**v0.2.0, the tag in the file today, is older than this profile and doesn't contain it**, so a server can't come up from it. The next release has to be cut with `release` already set to its own tag.
+
+## Logins
+
+- `owner` (group `yon-admins`) signs in at `https://argocd.<domain>`, `https://grafana.<domain>` and `https://yon.<domain>`. The password is `grep YON_USER_PASSWORD $YON_HOME/keycloak.env`, and the first login sets up TOTP.
+- **kubectl through Keycloak.** The apiserver maps the token's `email` to user `oidc:<email>` and its groups to `oidc:<group>`. `addons/oidc-rbac.yaml` binds `oidc:yon-admins` to cluster-admin, and `charts/yon-project` binds `oidc:<platform>-{admin,member,viewer}` in each project. With [kubelogin](https://github.com/int128/kubelogin) installed (`kubectl krew install oidc-login`):
+  ```sh
+  kubectl config set-credentials server-oidc \
+    --exec-api-version=client.authentication.k8s.io/v1 --exec-interactive-mode=IfAvailable \
+    --exec-command=kubectl --exec-arg=oidc-login --exec-arg=get-token \
+    --exec-arg=--oidc-issuer-url=https://keycloak.<domain>/realms/yon \
+    --exec-arg=--oidc-client-id=kubernetes --exec-arg=--oidc-extra-scope=email
+    # yon-ca: also --exec-arg=--certificate-authority=$YON_HOME/ca/ca.crt
+  kubectl config set-context server-oidc --cluster=server --user=server-oidc
+  kubectl --context server-oidc auth whoami     # browser login, then: oidc:<owner's email>, groups oidc:yon-admins
+  ```
+  The `server` context keeps k3s's admin certificate as break-glass. Keep it on your machine only.
+- **Keycloak admin console** (`admin`, `grep KEYCLOAK_ADMIN_PASSWORD $YON_HOME/keycloak.env`). It answers only `admin-cidrs`; everyone else gets 403 on `/admin` and `/realms/master`. Over Tailscale, public DNS sends you to the public IP, so pin the name to the server's tailnet IP on your machine, then open `https://keycloak.<domain>/admin`:
+  ```sh
+  echo "$(tailscale ip -4 <vm>) keycloak.<domain>" | sudo tee -a /etc/hosts
+  ```
+
+## What an app image needs
+
+`yon add` gives a service the host `<name>.<domain>` (`<project>-<svc>` for a project's service), over https. App namespaces enforce Pod Security `restricted`, so the chart gives every container (init containers, sidecars and jobs too) `runAsNonRoot`, uid/gid/fsGroup `65532`, no privilege escalation, no capabilities and the `RuntimeDefault` seccomp profile. A service's own `securityContext` (`service.pod` or a container's) wins, but must stay within `restricted`. What that means for an image:
+
+- It must work as an arbitrary non-root uid: its files readable by any user, and anything it writes outside `/tmp` goes on a volume (fsGroup 65532 makes it writable). The `yon new` starter's images (numeric `USER`, root-owned read-only app files) already do.
+- Railpack-built images (no Dockerfile) set no `USER` and run as root elsewhere; on a server they run as 65532, which works while the app only reads its own files under `/app`.
+- Root filesystems stay writable (no `readOnlyRootFilesystem`), and an app that needs root, a capability or a host path is refused.
+
+## Image clean-up
+
+Old app images are cleaned nightly: the newest 5 tags per app and everything in use are kept. Deploys are refused for the few minutes it runs.
+
+## Status
+
+**Never run on a real machine, cloud or on-prem, and not ready for the internet:** ingress-nginx is archived upstream.
+
+**Rehearsed** on 2026-12-18, before this profile was split from the cloud-only one it replaces (`rancher/k3s` v1.37.4 in Docker at 4 CPUs and 10 GB; domain `172.29.0.10.nip.io`, issuer `letsencrypt-staging`; no Tailscale):
+- `yon up` ran to the end, with the kubeconfig fetched through an `ssh` stand-in;
+- every ArgoCD app Synced/Healthy, except `yon-ui`, whose oauth2-proxy needs a trusted Keycloak cert, i.e. real ACME. With verification skipped by hand, it redirected to Keycloak's login page;
+- the `yon-ui-build-<tag>` Job built into the in-cluster registry. `/admin` and `/realms/master` returned 403 from outside the allowlist;
+- the starter's FastAPI backend ran with a YonPostgres DB under Pod Security restricted (a privileged pod was refused), and served `/api/visits` through the ingress;
+- backups into a throwaway MinIO: archiving on, base backup, WAL and the encrypted secrets dump;
+- realm sync: the owner was untouched and a drifted client was reset.
+
+**Only rendered or run against stand-ins by the tests** (`tests/server-profile.sh`), never on a cluster:
+- `yon-ca` on a server, and the apiserver, ArgoCD, Grafana and the YON UI trusting it;
+- `admin-ssh`, `admin-cidrs`, and `bootstrap.sh` in its current form, as user data or by hand;
+- sites, and two servers on one repo;
+- addons and charts from a release tag with the platform's files from `main`. ArgoCD refuses one app reading two revisions of one repo; `addons/platform.jsonnet` gets round it with a second spelling of the URL, checked against ArgoCD 3.6.7's source only.
+
+**Never run at all:**
+- real ACME (HTTP-01 needs public DNS and 80) and real DNS;
+- Tailscale itself (join, SSH, TLS SAN on its IP);
+- kubelogin against the apiserver;
+- real Hetzner Object Storage;
+- an arm64 machine (the image builds for arm64; nothing ran on one);
+- a private business repo with its token.
+
+**Known gaps** (each also has a `shortcut:` comment in the code):
+- Railpack images run as uid 65532. They work only if they never write outside `/tmp` or a volume. `readOnlyRootFilesystem` is off.
+- Realm sync: an edit to an existing user (email, groups) is a console change.
+- Backups: whether app DB passwords match after a restore onto a new server is untested; turning backups on restarts yon-pg once.
+- Deploys from the UI commit to the YON repo named in `addons/server.libsonnet`, not to `business-repo`: with a business repo, deploy with the CLI from its checkout.
+- The business template's ApplicationSets don't set `restrictEgress`, unlike the server root's.
+- On the first `yon up`, the ExternalSecret for yon-ui backs off (up to ~5 min) before app-clients.sh has made its source secret. It recovers by itself.

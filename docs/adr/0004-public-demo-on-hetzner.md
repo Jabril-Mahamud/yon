@@ -26,7 +26,7 @@ Secret keys and services are read from the repo where it says so, so the user is
 ### The demo instance
 A second YON install on one **Hetzner Cloud VM**, separate from the homelab:
 - **Size:** 8 GB RAM minimum, 16 GB comfortable, about €8–20 a month at 2026 prices.
-- **Bring-up:** `yon up --target cloud` (the cloud profile, `clusters/cloud.yaml`, also used for business VMs under [0003](0003-business-tenancy.md)), with `YON_PLATFORM=demo` for the example apps.
+- **Bring-up:** `yon up --target server` (the server profile, `clusters/server.yaml`, also used for business VMs under [0003](0003-business-tenancy.md)), with `YON_PLATFORM=demo` for the example apps.
 - **Shows:** the UI, two or three apps deployed from repo links (frontend + API + Postgres + login, one AI app on a small CPU model), and Grafana with traces through ingress → app → database.
 - **Who can do what:** visitors log in as a read-only demo user and browse everything. Only the operator deploys. Self-serve deploys for outsiders wait for per-user projects with quotas and [0003](0003-business-tenancy.md)-grade isolation, because open deploys on a shared cluster get abused (crypto miners, phishing) within days.
 - **Cost control:** billed hourly, so it can be stopped between showings. The repo plus a recorded demo video carry the portfolio when it's off.

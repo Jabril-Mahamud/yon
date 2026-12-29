@@ -1,8 +1,9 @@
-# Root applications for a cloud cluster: one business's own YON on one VM
-# (k3s --disable traefik,servicelb). Not managed by themselves: kind-up.sh fills in the
+# Root applications for a server: one business's own YON on one Ubuntu machine,
+# rented or its own (k3s --disable traefik,servicelb). Not managed by themselves: kind-up.sh fills in the
 # @YON_*@ values from config and applies this on every yon up.
-# Same shared addons as Kind, minus what clusters/cloud/addons rewrites for the
-# cloud's domain. Nothing from clusters/k3s or a homelab platform.
+# Same shared addons as Kind, minus what clusters/server/addons rewrites for the
+# server's domain, at one release tag (clusters/server/release). Nothing from
+# clusters/k3s or a homelab platform.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -12,7 +13,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/Jabril-Mahamud/yon.git
-    targetRevision: main
+    targetRevision: "@YON_RELEASE@"
     path: addons
     directory:
       # Directory sources are non-recursive by default: subfolders never sync,
@@ -21,7 +22,7 @@ spec:
       # ingress-nginx: Kind's binds host ports on a labelled node. The rest name
       # *.yon.localhost hosts or read platforms/sandbox: the overlay syncs them
       # rewritten for YON_DOMAIN and YON_PLATFORM. realm.yaml: Kind's fixtures
-      # (realm.jsonnet ships the cloud's own). buildkit.yaml: pushes differ (buildkit.jsonnet). yon-ui/*: chart values, not manifests.
+      # (realm.jsonnet ships the server's own). buildkit.yaml: pushes differ (buildkit.jsonnet). yon-ui/*: chart values, not manifests.
       exclude: "{ingress-nginx.yaml,services.yaml,projects.yaml,project-services.yaml,kube-prometheus-stack.yaml,keycloak/ingress.yaml,keycloak/realm.yaml,yon-system/buildkit.yaml,yon-system/yon-ui.yaml,yon-system/yon-ui/*}"
   destination:
     server: https://kubernetes.default.svc
@@ -40,19 +41,19 @@ spec:
       limit: 10
       backoff: { duration: 30s, factor: 2, maxDuration: 5m }
 ---
-# Cloud-only addons. Its .jsonnet files read the shared ones and rewrite hosts
+# Server-only addons. Its .jsonnet files read the shared ones and rewrite hosts
 # and the platform from these extVars, so no domain is ever in git.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: root-cloud
+  name: root-server
   namespace: argocd
 spec:
   project: default
   source:
     repoURL: https://github.com/Jabril-Mahamud/yon.git
-    targetRevision: main
-    path: clusters/cloud/addons
+    targetRevision: "@YON_RELEASE@"
+    path: clusters/server/addons
     directory:
       recurse: true
       jsonnet:
@@ -60,7 +61,11 @@ spec:
           - { name: domain, value: "@YON_DOMAIN@" }
           - { name: platform, value: "@YON_PLATFORM@" }
           - { name: acmeEmail, value: "@YON_ACME_EMAIL@" }
-          - { name: acmeIssuer, value: "@YON_ACME_ISSUER@" }
+          - { name: issuer, value: "@YON_ISSUER@" }
+          - { name: site, value: "@YON_SITE@" }
+          - { name: adminCidrs, value: "@YON_ADMIN_CIDRS@" }
+          - { name: nodeIP, value: "@YON_NODE_IP@" }
+          - { name: release, value: "@YON_RELEASE@" }
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

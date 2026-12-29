@@ -16,12 +16,12 @@ secretStore: yon-secrets
 # do: it changes every service's env, so every pod restarts.
 otlpEndpoint: http://tempo.tempo.svc:4318
 # Pod Security level enforced on a platform service's own namespace (restricted
-# on cloud, clusters/cloud/addons/platform.jsonnet). Empty = no label.
+# on a server, clusters/server/addons/platform.jsonnet). Empty = no label.
 # restricted also gives every pod and container a compliant securityContext
 # (non-root uid/gid/fsGroup 65532, no privilege escalation, no capabilities,
 # RuntimeDefault seccomp) under the service's own.
 podSecurity: ""
-# Signs every TLS Ingress: the local CA, or Let's Encrypt on cloud (clusters/cloud/addons).
+# Signs every TLS Ingress: the local CA, or a server's own choice (clusters/server/addons).
 clusterIssuer: yon-ca
 # Keycloak's yon realm, injected as OIDC_ISSUER into auth: true services.
 oidcIssuer: https://keycloak.yon.localhost/realms/yon

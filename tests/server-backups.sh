@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Static checks for the cloud target's off-box backups (clusters/cloud/addons/
+# Static checks for the server target's off-box backups (clusters/server/addons/
 # backups*.yaml): yon-pg to S3 through the barman-cloud plugin, yon-secrets
 # encrypted to the same bucket. Needs yq (the jq wrapper). Never talks to a cluster.
 cd "$(dirname "$0")/.."
@@ -14,8 +14,8 @@ check() { # description jq-expr yaml
   fi
 }
 
-PG=$(yq -s . clusters/cloud/addons/backups-postgres.yaml 2>/dev/null || echo '[]')
-SEC=$(yq -s . clusters/cloud/addons/backups-secrets.yaml 2>/dev/null || echo '[]')
+PG=$(yq -s . clusters/server/addons/backups-postgres.yaml 2>/dev/null || echo '[]')
+SEC=$(yq -s . clusters/server/addons/backups-secrets.yaml 2>/dev/null || echo '[]')
 # The hook's heredoc is what lands on the cluster: pull it out and parse it.
 HOOK=$(echo "$PG" | yq -r '.[] | select(.kind == "Job") | .spec.template.spec.containers[0].command[2]' 2>/dev/null || true)
 APPLIED=$(sed -n '/<<EOF/,/^EOF/p' <<<"$HOOK" | sed '1d;$d' | yq -s . 2>/dev/null || echo '[]')
@@ -51,11 +51,11 @@ check "plaintext dump lives in memory only" \
 check "secrets reader is list-only, scoped to yon-secrets" \
   '.[] | select(.kind == "Role") | .metadata.namespace == "yon-secrets" and .rules == [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["list"]}]' "$SEC"
 
-# The cloud VM has no HDD: nothing under clusters/cloud may write there
-if grep -rq '/mnt/hdd' clusters/cloud 2>/dev/null; then
-  echo "FAIL nothing under clusters/cloud references /mnt/hdd"; FAILED=1
+# A server has no homelab HDD: nothing under clusters/server may write there
+if grep -rq '/mnt/hdd' clusters/server 2>/dev/null; then
+  echo "FAIL nothing under clusters/server references /mnt/hdd"; FAILED=1
 else
-  echo "ok   nothing under clusters/cloud references /mnt/hdd"
+  echo "ok   nothing under clusters/server references /mnt/hdd"
 fi
 
 exit "$FAILED"
