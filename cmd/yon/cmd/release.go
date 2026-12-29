@@ -88,7 +88,7 @@ func releases(name string) (string, internal.ServiceRef, []internal.Release, err
 	return root, ref, rs, err
 }
 
-// release checks the images exist, rewrites local/values.yaml and pushes:
+// release checks the images exist, rewrites this site's values.yaml and pushes:
 // ArgoCD rolls the pods, same as a rebuild by `yon add`.
 func release(root string, ref internal.ServiceRef, images map[string]string, msg string) error {
 	if err := internal.OnMain(root); err != nil {
@@ -97,7 +97,7 @@ func release(root string, ref internal.ServiceRef, images map[string]string, msg
 	if err := internal.CheckPushed(images); err != nil {
 		return err
 	}
-	values := filepath.Join(ref.Dir, "local", "values.yaml")
+	values := internal.SiteValues(ref.Dir)
 	changed, err := internal.SetImageRefs(filepath.Join(root, values), internal.RefsFor(images), "")
 	if err != nil || !changed {
 		if err == nil {

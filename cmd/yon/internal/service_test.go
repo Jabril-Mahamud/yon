@@ -295,15 +295,15 @@ func TestPublishRebasesBeforePush(t *testing.T) {
 	}
 }
 
-// Problem: on cloud, yon add wrote Kind's <host>.yon.localhost:8080, which no
-// cloud DNS or certificate covers. Fix: <host>.<YON_DOMAIN>, no port, TLS on
-// (the chart default), signed by the issuer the cloud overlay passes.
-func TestAddOnCloudWritesDomainHost(t *testing.T) {
+// Problem: on a server, yon add wrote Kind's <host>.yon.localhost:8080, which no
+// real DNS or certificate covers. Fix: <host>.<YON_DOMAIN>, no port, TLS on
+// (the chart default), signed by the issuer the server overlay passes.
+func TestAddOnServerWritesDomainHost(t *testing.T) {
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm not installed")
 	}
 	t.Setenv("YON_HOME", t.TempDir())
-	setTarget(t, "cloud\n")
+	setTarget(t, "server\n")
 	t.Setenv("YON_PLATFORM", "acme")
 	s := Service{Name: "web", Project: "shop", Port: 8000, Tag: "abc1234"}
 	if _, err := WriteService(t.TempDir(), s); err == nil {

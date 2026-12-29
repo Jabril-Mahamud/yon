@@ -20,17 +20,23 @@ var (
 
 var rmCmd = &cobra.Command{
 	Use:   "rm <service>",
-	Short: "Delete a service: removes its dir from main, then its workload, ingress, database claim and secrets (the data stays on yon-pg)",
+	Short: "Delete a service: removes it from main (this site's settings only, while other sites run it), then its workload, ingress, database claim and secrets (the data stays on yon-pg)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if _, err := freshMain(); err != nil {
+			return err
+		}
 		root, ref, err := locate(args[0], rmProject)
 		if err != nil {
 			return err
 		}
-		if err := internal.OnMain(root); err != nil {
-			return err
+		// Other sites share service.yaml: only the last one takes it along.
+		gone, msg := ref.Dir, "feat: remove "+args[0]+" service"
+		if others := internal.OtherSites(filepath.Join(root, ref.Dir)); len(others) > 0 {
+			gone, msg = filepath.Join(ref.Dir, internal.Site()), msg+" from site "+internal.Site()
+			fmt.Printf("%s stays at %s\n", args[0], strings.Join(others, ", "))
 		}
-		if !rmYes && !confirm(fmt.Sprintf("delete %s (%s): pods, ingress and database claim go too", args[0], ref.Dir)) {
+		if !rmYes && !confirm(fmt.Sprintf("delete %s (%s): pods, ingress and database claim go too", args[0], gone)) {
 			return fmt.Errorf("aborted")
 		}
 		prune, err := pruneAfterPush(filepath.Join(ref.Dir, "service.yaml"))
@@ -38,13 +44,14 @@ var rmCmd = &cobra.Command{
 			return err
 		}
 		// Plain delete, not git rm: Publish's `git add <dir>` then stages the removal.
-		if err := os.RemoveAll(filepath.Join(root, ref.Dir)); err != nil {
+		if err := os.RemoveAll(filepath.Join(root, gone)); err != nil {
 			return err
 		}
-		if err := internal.Publish(root, ref.Dir, "feat: remove "+args[0]+" service"); err != nil {
+		if err := internal.Publish(root, gone, msg); err != nil {
 			return err
 		}
 		// After the push: the ExternalSecret goes with the app, so nothing reads it.
+		// This cluster's copy only: every site has its own.
 		if err := internal.Kubectl("-n", "yon-secrets", "delete", "secret", ref.ID+"-secrets", "--ignore-not-found"); err != nil {
 			return err
 		}
@@ -56,6 +63,19 @@ func init() {
 	rmCmd.Flags().StringVar(&rmProject, "project", "", "project the service belongs to (default: $YON_PROJECT, then `yon config` project)")
 	rmCmd.Flags().BoolVarP(&rmYes, "yes", "y", false, "don't ask")
 	rootCmd.AddCommand(rmCmd)
+}
+
+// freshMain is the repo on origin's newest main. Before a removal: a stale
+// checkout doesn't show that another site started using what's about to go.
+func freshMain() (string, error) {
+	root, err := internal.RepoRoot()
+	if err != nil {
+		return "", err
+	}
+	if err := internal.OnMain(root); err != nil {
+		return "", err
+	}
+	return root, internal.Pull(root, "main")
 }
 
 // confirm asks on the terminal; anything but y/yes is no.

@@ -94,3 +94,12 @@ func stdout(t *testing.T, f func() error) (string, error) {
 func lastSubjects(git func(string, ...string) string, origin string, n string) []string {
 	return strings.Split(strings.TrimSpace(git(origin, "log", "-n", n, "--format=%s", "main")), "\n")
 }
+
+// atSite switches to one server of business acme; every site shares the repo.
+func atSite(t *testing.T, site string) {
+	t.Helper()
+	t.Setenv("YON_TARGET", "server")
+	t.Setenv("YON_PLATFORM", "acme")
+	t.Setenv("YON_DOMAIN", site+".acme.example")
+	t.Setenv("YON_SITE", site)
+}

@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// ServiceRef locates a service: its dir (service.yaml lists secret keys, local/
+// ServiceRef locates a service: its dir (service.yaml lists secret keys, <site>/
 // values.yaml holds image refs) and its id (the yon-secrets source Secret).
 type ServiceRef struct {
 	Dir     string // repo-relative service dir
@@ -25,7 +25,7 @@ type ServiceRef struct {
 // LocateService finds a service's dir in the repo; project services sit under
 // their project and get a project-prefixed id (v2 gotcha 3). The target's
 // platform wins, but any other is found too, so `yon render demo` works with
-// k3s targeted.
+// k3s targeted. A service only other sites run is an error.
 func LocateService(root, name, project string) (ServiceRef, error) {
 	ref := ServiceRef{ID: name, Name: name, Project: project}
 	rel := filepath.Join("services", name)
@@ -34,11 +34,19 @@ func LocateService(root, name, project string) (ServiceRef, error) {
 		rel = filepath.Join("projects", project, "services", name)
 	}
 	others, _ := filepath.Glob(filepath.Join(root, "platforms", "*", rel))
+	var elsewhere []string
 	for _, dir := range append([]string{filepath.Join(root, RepoDir("", rel))}, others...) {
 		if _, err := os.Stat(filepath.Join(dir, "service.yaml")); err == nil {
+			if Elsewhere(dir) {
+				elsewhere = OtherSites(dir)
+				continue
+			}
 			ref.Dir, _ = filepath.Rel(root, dir)
 			return ref, nil
 		}
+	}
+	if elsewhere != nil {
+		return ServiceRef{}, fmt.Errorf("%s isn't at site %s, only at %s", rel, Site(), strings.Join(elsewhere, ", "))
 	}
 	return ServiceRef{}, fmt.Errorf("no service %s (project service? pass --project)", rel)
 }

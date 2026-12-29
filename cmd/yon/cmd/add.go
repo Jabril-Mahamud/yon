@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -30,7 +31,9 @@ var addCmd = &cobra.Command{
 
 Images are tagged with the source's commit sha. Rerunning on an existing
 service rebuilds, and commits the new tag to main if the source moved, so
-ArgoCD rolls the pods. Pass --secret again to recreate secrets on a fresh cluster.`,
+ArgoCD rolls the pods. Pass --secret again to recreate secrets on a fresh cluster.
+A service another site already runs gets this site's values.yaml only; its
+service.yaml is shared and stays as it is.`,
 	Args: cobra.ExactArgs(1),
 	RunE: runAdd,
 }
@@ -72,11 +75,21 @@ func runAdd(cmd *cobra.Command, args []string) error {
 	}
 	dir := svc.Dir()
 	_, statErr := os.Stat(filepath.Join(root, dir))
+	shared := statErr == nil // this site or another has it
+	_, statErr = os.Stat(internal.SiteValues(filepath.Join(root, dir)))
 	exists := statErr == nil
 	// New services only: a redeploy doesn't rewrite service.yaml, so a key
 	// found now would never be declared.
 	var optional []string
-	if !exists {
+	write, msg, published := newService, "feat: add "+svc.Name+" service", dir
+	switch {
+	case exists:
+	case shared:
+		if err := joinSite(&svc, filepath.Join(root, dir, "service.yaml")); err != nil {
+			return err
+		}
+		write, msg, published = internal.WriteSite, msg+" to site "+internal.Site(), filepath.Dir(internal.SiteValues(dir))
+	default:
 		if err := internal.FreeID(root, svc.ID()); err != nil {
 			return err
 		}
@@ -84,11 +97,11 @@ func runAdd(cmd *cobra.Command, args []string) error {
 	}
 	if addDryRun {
 		svc.Secrets = append(svc.Secrets, optional...)
-		return dryRun(svc, dir, exists)
+		return dryRun(svc, dir, exists, write)
 	}
 	// Unchanged source: no build, no commit. Not with --secret: that rerun restores secrets.
 	if exists && len(addSecrets) == 0 {
-		if done, err := internal.HasImageRefs(filepath.Join(root, dir, "local", "values.yaml"), imageRefs(svc)); err != nil || done {
+		if done, err := internal.HasImageRefs(internal.SiteValues(filepath.Join(root, dir)), imageRefs(svc)); err != nil || done {
 			if done {
 				fmt.Printf("service %s already runs %s\n", svc.Name, svc.Tag)
 			}
@@ -106,7 +119,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 	if exists {
 		return redeploy(root, dir, svc, refs)
 	}
-	if _, err := internal.WriteService(root, svc); err != nil {
+	if err := write(root, svc); err != nil {
 		return err
 	}
 	// Before the push, so OIDC_CLIENT_SECRET is there when ESO first syncs.
@@ -115,17 +128,58 @@ func runAdd(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	if err := internal.Publish(root, dir, "feat: add "+svc.Name+" service"); err != nil {
+	if err := internal.Publish(root, published, msg); err != nil {
 		return err
 	}
 	fmt.Printf("service %s deploying, run `yon status` to check status\n", svc.Name)
 	return nil
 }
 
+func newService(root string, svc internal.Service) error {
+	_, err := internal.WriteService(root, svc)
+	return err
+}
+
+// joinSite readies svc to run at this site too. The shared service.yaml says what
+// it needs, not this run's flags, and this cluster has none of its secrets yet.
+func joinSite(svc *internal.Service, serviceYAML string) error {
+	b, err := os.ReadFile(serviceYAML)
+	if err != nil {
+		return err
+	}
+	y := string(b)
+	svc.Auth = internal.ServiceKey(y, "auth") == "true"
+	if err := checkAuth(svc.Auth); err != nil {
+		return err
+	}
+	containers := []string{"app"}
+	if len(svc.Components) > 0 {
+		containers = nil
+		for _, c := range svc.Components {
+			containers = append(containers, c.Name)
+		}
+	}
+	for _, c := range containers {
+		if !regexp.MustCompile(`(?m)^ +` + c + `:`).MatchString(y) {
+			return fmt.Errorf("the repo builds %q, but %s has no such container", c, serviceYAML)
+		}
+	}
+	if internal.ServiceKey(y, "secretsFrom") != "" {
+		return nil // another service's secrets
+	}
+	for _, k := range internal.DeclaredSecrets(y) {
+		// app-clients.sh writes OIDC_CLIENT_SECRET
+		if !slices.Contains(svc.Secrets, k) && !(svc.Auth && k == "OIDC_CLIENT_SECRET") {
+			svc.Secrets = append(svc.Secrets, k)
+		}
+	}
+	return nil
+}
+
 // redeploy points an existing service at the images just pushed. Same tag
 // (source unchanged, e.g. rerun after yon up to restore secrets) = no commit.
 func redeploy(root, dir string, svc internal.Service, refs map[string]string) error {
-	changed, err := internal.SetImageRefs(filepath.Join(root, dir, "local", "values.yaml"), refs, legacyPrefix(svc))
+	changed, err := internal.SetImageRefs(internal.SiteValues(filepath.Join(root, dir)), refs, legacyPrefix(svc))
 	if err != nil {
 		return err
 	}
@@ -282,9 +336,9 @@ func describe(arg, src string) (internal.Service, error) {
 
 // dryRun writes the service into a scratch dir and prints it: what yon add
 // would commit, minus the image tag a real build would produce.
-func dryRun(svc internal.Service, dir string, exists bool) error {
+func dryRun(svc internal.Service, dir string, exists bool, write func(string, internal.Service) error) error {
 	if exists {
-		fmt.Printf("%s exists: yon add would rebuild and point local/values.yaml at tag %s\n", dir, svc.Tag)
+		fmt.Printf("%s exists: yon add would rebuild and point %s/values.yaml at tag %s\n", dir, internal.Site(), svc.Tag)
 		return nil
 	}
 	tmp, err := os.MkdirTemp("", "yon-dry-run-")
@@ -292,7 +346,7 @@ func dryRun(svc internal.Service, dir string, exists bool) error {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if _, err := internal.WriteService(tmp, svc); err != nil {
+	if err := write(tmp, svc); err != nil {
 		return err
 	}
 	return filepath.WalkDir(tmp, func(p string, d os.DirEntry, err error) error {

@@ -80,6 +80,8 @@ export const Layout = () => {
             <span className="banner">Deploys are off on this cluster: no push token.</span>
           )}
           <span className="spacer" />
+          {/* "local" is the default, so naming it says nothing */}
+          {me.data && me.data.site !== "local" && <span className="who">site {me.data.site}</span>}
           {me.data && (
             <span className="who">
               {me.data.user}

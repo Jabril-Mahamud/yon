@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -26,7 +27,7 @@ var renderCmd = &cobra.Command{
 
 var validateCmd = &cobra.Command{
 	Use:   "validate [path]",
-	Short: "Lint every service in the repo (or under path): names, secret keys, full chart render",
+	Short: "Lint every service of this site in the repo (or under path): names, secret keys, full chart render",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		root, err := internal.RepoRoot()
@@ -40,6 +41,9 @@ var validateCmd = &cobra.Command{
 		failed, n := 0, 0
 		for _, ref := range refs {
 			if len(args) == 1 && !strings.HasPrefix(ref.Dir, strings.TrimSuffix(args[0], "/")) {
+				continue
+			}
+			if internal.Elsewhere(filepath.Join(root, ref.Dir)) {
 				continue
 			}
 			n++

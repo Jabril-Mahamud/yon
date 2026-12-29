@@ -75,10 +75,10 @@ func ProjectKubeconfig(name string) (string, error) {
 }
 
 // projectIssuer is the Keycloak kubelogin signs in to, and the CA file for its
-// cert: the local CA on Kind and k3s, none on cloud (Let's Encrypt, system roots).
+// cert: the local CA on Kind and k3s, none on a server (Let's Encrypt, system roots).
 func projectIssuer() (string, string) {
-	if Target() == "cloud" {
-		return "https://keycloak." + CloudDomain() + "/realms/yon", ""
+	if Target() == "server" {
+		return "https://keycloak." + ServerDomain() + "/realms/yon", ""
 	}
 	return Issuer, filepath.Join(Home(), "ca", "ca.crt")
 }

@@ -45,7 +45,7 @@ export type DeployRequest = {
 };
 /** What `yon add` would detect in a repo (GET /api/repo-needs). */
 export type Needs = { postgres: boolean; postgresFrom?: string; secrets: string[] };
-export type Me = { user: string; groups: string[]; admin: boolean; roles: Record<string, string>; deploysEnabled: boolean };
+export type Me = { user: string; groups: string[]; admin: boolean; roles: Record<string, string>; deploysEnabled: boolean; site: string };
 
 export class ApiError extends Error {
   constructor(

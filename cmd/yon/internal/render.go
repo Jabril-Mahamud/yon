@@ -11,19 +11,19 @@ import (
 
 // RenderArgs is `helm template` with the value files in the ApplicationSets'
 // order (addons/services.yaml, project-services.yaml, homelab.yaml): shared
-// service.yaml, then local/ image refs. YON_CHARTS is a YON checkout's charts/,
+// service.yaml, then the site's values.yaml. YON_CHARTS is a YON checkout's charts/,
 // for a repo that holds only platforms/.
 func RenderArgs(root string, ref ServiceRef) []string {
 	dir := filepath.Join(root, ref.Dir)
 	args := []string{"template", ref.ID, filepath.Join(cmp.Or(os.Getenv("YON_CHARTS"), filepath.Join(root, "charts")), "yon-service"),
-		"-f", filepath.Join(dir, "service.yaml"), "-f", filepath.Join(dir, "local", "values.yaml")}
+		"-f", filepath.Join(dir, "service.yaml"), "-f", SiteValues(dir)}
 	if ref.Project != "" {
 		args = append(args, "--set", "namespace="+ref.Project)
 	}
 	return args
 }
 
-// AllServices finds every service dir in the repo, every platform's.
+// AllServices finds every service dir in the repo, every platform's and site's.
 func AllServices(root string) ([]ServiceRef, error) {
 	var refs []ServiceRef
 	for _, pattern := range []string{"platforms/*/services/*", "platforms/*/projects/*/services/*"} {

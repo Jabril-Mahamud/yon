@@ -28,6 +28,6 @@ var upCmd = &cobra.Command{
 }
 
 func init() {
-	upCmd.Flags().StringVar(&upTarget, "target", "", "cluster to use from now on: kind, k3s or cloud (default: keep the current one)")
+	upCmd.Flags().StringVar(&upTarget, "target", "", "cluster to use from now on: kind, k3s or server (default: keep the current one)")
 	rootCmd.AddCommand(upCmd)
 }
