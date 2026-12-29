@@ -12,10 +12,10 @@ ok() { # description command...
 no() { ! "$@"; }
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-mkdir "$T/src" "$T/bin" "$T/home"
+mkdir "$T/src" "$T/bin"
 git ls-files -z --cached --others --exclude-standard | xargs -0 cp --parents -t "$T/src"
 cd "$T/src"
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null HOME=$T/home
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 git init -q -b main . && git config user.name t && git config user.email t@example.com
 git add -A && git commit -qm init
 
