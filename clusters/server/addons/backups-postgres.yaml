@@ -1,17 +1,17 @@
-# Cloud only: yon-pg streams WAL and a nightly base backup to the business's
+# Server only: yon-pg streams WAL and a nightly base backup to the business's
 # S3 bucket (Hetzner Object Storage), through CNPG's barman-cloud plugin. The
 # homelab dumps to its HDD instead (platforms/yon/services/yon-pg-backup).
 # The plugin, not the Cluster's own barmanObjectStore: CNPG 1.30 warns that the
 # in-tree one is removed in 1.31.
-# Restore: docs/agents/cloud-backups.md.
+# Restore: docs/agents/server-backups.md.
 #
 # The bucket, endpoint and keys live in the yon-backup-s3 Secret in platform-db,
-# made by kind-up from $YON_HOME/backup-s3/ (docs/agents/cloud-backups.md), never in git. An ObjectStore can't
+# made by kind-up from $YON_HOME/backup-s3/ (docs/agents/server-backups.md), never in git. An ObjectStore can't
 # read destinationPath from a Secret, so a hook applies it, and points the shared
 # yon-pg (addons/infra/cnpg-cluster.yaml) at it, under its own field manager: the
 # root app's apply never owns spec.plugins, so it doesn't strip it, and the
 # shared manifest stays as the homelab renders it.
-# shortcut: no PVC (project.volumes) backups, a fresh cloud cluster runs only
+# shortcut: no PVC (project.volumes) backups, a fresh server runs only
 # YON's own platform, whose state is Postgres and yon-secrets; add one when a
 # business project mounts a volume.
 apiVersion: argoproj.io/v1alpha1

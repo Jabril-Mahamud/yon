@@ -1,36 +1,38 @@
-// The YON UI on a cloud VM: Kind's Application on the cloud's hosts, running
-// the release pinned below (a git tag of this repo), built here by a Job on this
-// cluster's buildkitd into its own registry. A new pin is a new Job name, so
+// The YON UI on a server: Kind's Application on the server's hosts, running
+// the server's release (clusters/server/release), built here by a Job on this
+// cluster's buildkitd into its own registry. A new release is a new Job name, so
 // ArgoCD builds it once.
-// Deploy Jobs get YON_TARGET=cloud and the domain and platform (Server.jobSpec).
-local cloud = import 'cloud.libsonnet';
-local ui = cloud.docs(importstr '../../../addons/yon-system/yon-ui.yaml')[0];
+// Deploy Jobs get YON_TARGET=server, the domain, platform and site (Server.jobSpec).
+local server = import 'server.libsonnet';
+local ui = server.docs(importstr '../../../addons/yon-system/yon-ui.yaml')[0];
 local chart = ui.spec.sources[0];
 local svc = std.parseYaml(importstr '../../../addons/yon-system/yon-ui/service.yaml').service;
-local tag = 'v0.2.0';
+local tag = server.release;
 local ref = 'localhost:5001/yon-ui:' + tag;
-local repo = 'https://github.com/Jabril-Mahamud/yon.git';
-local kind = cloud.docs(importstr '../../../addons/yon-system/yon-ui/local/values.yaml')[0];
-local values = std.mergePatch(kind, { service: { deployment: { containers: {
+local repo = server.repo;
+local kind = server.docs(importstr '../../../addons/yon-system/yon-ui/local/values.yaml')[0];
+// hosts: yon.<domain> isn't yon-ui's own name, so it's granted (addons/host-guard.yaml)
+local values = std.mergePatch(kind, { service: { hosts: ['yon.' + server.domain], deployment: { containers: {
   api: {
     image: { ref: ref },
     env: [
       { name: 'YON_IMAGE', value: ref },
       { name: 'YON_REPO', value: repo },
-      { name: 'YON_TARGET', value: 'cloud' },
-      { name: 'YON_DOMAIN', value: cloud.domain },
-      { name: 'YON_PLATFORM', value: cloud.platform },
+      { name: 'YON_TARGET', value: 'server' },
+      { name: 'YON_DOMAIN', value: server.domain },
+      { name: 'YON_PLATFORM', value: server.platform },
+      { name: 'YON_SITE', value: server.site },
     ],
   },
   // Let's Encrypt certs carry no ca.crt: the system roots verify Keycloak
-  proxy: { args: std.filter(function(a) !std.startsWith(a, '--provider-ca-file='), svc.deployment.containers.proxy.args) },
+  proxy: if server.localCA then {} else { args: std.filter(function(a) !std.startsWith(a, '--provider-ca-file='), svc.deployment.containers.proxy.args) },
 } } } });
 [
-  ui + { spec+: { sources: [
+  ui + { spec+: { sources: [s { targetRevision: server.release } for s in [
     // service.yaml as Kind's, then these values
-    cloud.params(chart + { helm: { valueFiles: [chart.helm.valueFiles[0]], valuesObject: values } },
-                 [{ name: 'oidcIssuer', value: cloud.issuer }, { name: 'clusterIssuer', value: cloud.acmeIssuer }]),
-  ] + ui.spec.sources[1:] } },
+    server.params(chart + { helm: { valueFiles: [chart.helm.valueFiles[0]], valuesObject: values } },
+                 [{ name: 'oidcIssuer', value: server.oidcIssuer }, { name: 'clusterIssuer', value: server.clusterIssuer }]),
+  ] + ui.spec.sources[1:]] } },
   {
     apiVersion: 'batch/v1',
     kind: 'Job',
@@ -46,7 +48,7 @@ local values = std.mergePatch(kind, { service: { deployment: { containers: {
     },
     // No TTL: ArgoCD would recreate a deleted Job and build again
     spec: {
-      // buildkitd may still be starting on a fresh VM
+      // buildkitd may still be starting on a fresh server
       backoffLimit: 6,
       activeDeadlineSeconds: 3600,
       template: { spec: {

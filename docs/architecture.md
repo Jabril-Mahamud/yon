@@ -25,8 +25,8 @@ flowchart TB
   argocd --> plat
 ```
 
-- **Host**: a machine running k3s (`yon up --target k3s`, or a cloud VM with `--target cloud`), or Kind (`kind.yaml`) as the sandbox. YON never runs sudo: on k3s `scripts/kind-up.sh` compares the install's own k3s config with `/etc/rancher/k3s/` and prints what to install. Kind and k3s can't run at the same time on one host (both want 8080 and `127.0.0.1:443`).
-- **YON**: everything under `addons/` (plus the cloud overlay `clusters/cloud/addons/`, or a k3s install's own), one ArgoCD Application per addon.
+- **Host**: a machine running k3s (`yon up --target k3s`, or a business's server with `--target server`), or Kind (`kind.yaml`) as the sandbox. YON never runs sudo: on k3s `scripts/kind-up.sh` compares the install's own k3s config with `/etc/rancher/k3s/` and prints what to install. Kind and k3s can't run at the same time on one host (both want 8080 and `127.0.0.1:443`).
+- **YON**: everything under `addons/` (plus the server overlay `clusters/server/addons/`, or a k3s install's own), one ArgoCD Application per addon.
 - **Platforms**: `platforms/<platform>/`: `sandbox` here, real ones in their owner's repo (`docs/business-template`). A project is one namespace with RBAC, quota, LimitRange and network policies (`charts/yon-project`); a service is one deployable (`charts/yon-service`).
 
 ## Bootstrap and GitOps
@@ -44,7 +44,7 @@ flowchart LR
   appsets --> hps["services<br/>platform services -> yon-service"]
 ```
 
-- ArgoCD tracks `main`: a merge is live.
+- ArgoCD tracks `main` on Kind and k3s: a merge is live. A server reads YON's addons and charts at its release tag (`clusters/server/release`) and only the business's `platforms/` from `main`.
 - The roots and ArgoCD itself are not self-managed: changes to `clusters/*.yaml` or `argocd-values.yaml` go live through `yon up` (or the equivalent `kubectl apply` / `helm upgrade --reuse-values`).
 - Addons are ordered by `argocd.argoproj.io/sync-wave` (under `metadata.annotations`):
 
@@ -55,7 +55,7 @@ flowchart LR
 | 2 | cert-manager, crossplane, external-secrets, buildkitd |
 | 3 | ClusterIssuer `yon-ca`, provider-sql, secret store, Reloader |
 | 4-5 | kube-prometheus-stack, Loki, Tempo, Alloy |
-| 6 | project guard (ValidatingAdmissionPolicy) |
+| 6 | project guard, host guard (ValidatingAdmissionPolicies) |
 | 7-9 | ApplicationSets (projects, services), yon-ui |
 
 ## Deploying a service
