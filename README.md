@@ -23,7 +23,7 @@ A personal project, developed in the open.
 
 - **Kind sandbox** (your machine): the place to try it. Follow the quick start.
 - **[k3s](docs/k3s.md)** (an always-on machine at home): in daily use by the author.
-- **[Cloud](clusters/cloud/README.md)** (one VM): rehearsed locally, never run on a real VM, and **not ready for the internet**. Its registry and build service accept connections from any pod, so one compromised app could replace another's image.
+- **[Cloud](clusters/cloud/README.md)** (one VM): rehearsed locally, never run on a real VM, and **not ready for the internet**. Its ingress controller, ingress-nginx, is archived upstream and gets no more security fixes.
 - ingress-nginx, which routes all traffic, is archived upstream and gets no more fixes. It has to be replaced before the cloud profile faces the internet.
 
 ## Quick start

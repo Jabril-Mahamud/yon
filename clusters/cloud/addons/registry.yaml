@@ -1,8 +1,55 @@
-# yon-registry on a cloud VM: where in-cluster builds (Kind's buildkitd,
-# addons/yon-system/buildkit.yaml) push as yon-registry:5000. Pods pull the
-# same images as localhost:5001/<image>: clusters/cloud/cloud-init.yaml (registries.yaml)
-# points the VM's containerd at this Service's fixed ClusterIP. No auth: one
-# business per cluster, and no Ingress, so nothing outside the cluster reaches it.
+# yon-registry on a cloud VM, one store behind two ports:
+# - 5000, read-only: pods pull localhost:5001/<image> through it.
+#   clusters/cloud/cloud-init.yaml (registries.yaml) points the VM's containerd
+#   at this Service's fixed ClusterIP. No login, so it must never take a write.
+# - 5001, pushes: only for the certificate buildkitd holds (buildkit.jsonnet).
+#   Otherwise any app could replace another's image, or YON's own.
+# No Ingress: nothing outside the cluster reaches either.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+data:
+  read.yml: |
+    version: 0.1
+    storage:
+      filesystem: { rootdirectory: /var/lib/registry }
+      maintenance:
+        readonly: { enabled: true }
+        # The push process cleans up; this one can't write
+        uploadpurging: { enabled: false }
+    http: { addr: ":5000" }
+  push.yml: |
+    version: 0.1
+    storage:
+      filesystem: { rootdirectory: /var/lib/registry }
+    http:
+      addr: ":5001"
+      tls:
+        certificate: /etc/registry-tls/tls.crt
+        key: /etc/registry-tls/tls.key
+        clientcas: [/etc/registry-tls/ca.crt]
+---
+# From buildkitd's CA (addons/yon-system/buildkit.yaml), whose only client
+# certificate is buildkit-client
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: registry
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  secretName: registry-tls
+  duration: 8760h
+  privateKey: { algorithm: ECDSA, size: 256 }
+  dnsNames: [yon-registry]
+  usages: [server auth]
+  issuerRef: { name: buildkit-ca }
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -22,7 +69,9 @@ metadata:
   name: registry
   namespace: yon-system
   annotations:
-    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-wave: "4"
+    # The push port reads its certificate once, at start
+    secret.reloader.stakater.com/reload: registry-tls
 spec:
   replicas: 1
   # RWO volume: the old pod must let go before the new one mounts it
@@ -36,7 +85,8 @@ spec:
       containers:
         - name: registry
           # Same image as Kind's and k3s's registry (registry:2)
-          image: registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          image: &image registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          args: [/etc/registry/read.yml]
           ports:
             - { name: http, containerPort: 5000 }
           readinessProbe:
@@ -45,8 +95,27 @@ spec:
             requests: { cpu: 10m, memory: 32Mi }
             limits: { memory: 256Mi }
           volumeMounts:
+            - { name: data, mountPath: /var/lib/registry, readOnly: true }
+            - { name: config, mountPath: /etc/registry }
+        - name: push
+          image: *image
+          args: [/etc/registry/push.yml]
+          ports:
+            - { name: push, containerPort: 5001 }
+          readinessProbe:
+            tcpSocket: { port: push }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
             - { name: data, mountPath: /var/lib/registry }
+            - { name: config, mountPath: /etc/registry }
+            - { name: tls, mountPath: /etc/registry-tls, readOnly: true }
       volumes:
+        - name: config
+          configMap: { name: registry }
+        - name: tls
+          secret: { secretName: registry-tls }
         - name: data
           persistentVolumeClaim: { claimName: registry }
 ---
@@ -63,3 +132,28 @@ spec:
   selector: { app: registry }
   ports:
     - { name: http, port: 5000, targetPort: http }
+    - { name: push, port: 5001, targetPort: push }
+---
+# The node's containerd isn't a pod, so no policy stops its pulls
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: registry
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  podSelector:
+    matchLabels: { app: registry }
+  policyTypes: [Ingress]
+  ingress:
+    # Deploy Jobs check a tag exists; builds read base images and cache
+    - from:
+        - podSelector: {}
+      ports:
+        - { port: 5000, protocol: TCP }
+    - from:
+        - podSelector:
+            matchLabels: { app: buildkitd }
+      ports:
+        - { port: 5001, protocol: TCP }

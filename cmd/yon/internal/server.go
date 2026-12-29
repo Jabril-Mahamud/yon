@@ -688,6 +688,9 @@ func (s *Server) startJob(req DeployRequest, name string, argv []string, by stri
 // "$(GH_TOKEN)" typed into a form would become the push token.
 func literal(s string) string { return strings.ReplaceAll(s, "$", "$$") }
 
+// buildkitTLS is where a deploy Job mounts its buildkitd client certificate.
+const buildkitTLS = "/etc/buildkit-tls"
+
 // Same container as tests/e2e/deploy-job/01-job.yaml. argv goes in as sh's
 // positional args ("$@"), never inside the -c string: no field is ever parsed
 // by a shell.
@@ -705,6 +708,7 @@ func (s *Server) jobSpec(jobName, id, service, project string, argv []string, se
 		{"name": "GIT_CONFIG_VALUE_2", "value": "yon@yon.localhost"},
 	}
 	pod := map[string]any{"serviceAccountName": "yon-deployer", "restartPolicy": "Never"}
+	var mounts []map[string]any
 	if s.Target == "k3s" {
 		// The registry and buildkitd bind the host's 127.0.0.1 (the LAN must
 		// not reach either), so the Job shares the host network. localhost:5001
@@ -716,11 +720,18 @@ func (s *Server) jobSpec(jobName, id, service, project string, argv []string, se
 	} else {
 		env = append(env,
 			map[string]any{"name": "YON_BUILDKIT", "value": "tcp://buildkitd.yon-system:1234"},
-			map[string]any{"name": "YON_PUSH_REGISTRY", "value": "yon-registry:5000"})
-		if s.Target == "cloud" {
-			// Kind's in-cluster build and push (clusters/cloud/addons/registry.yaml);
+			map[string]any{"name": "YON_BUILDKIT_TLS", "value": buildkitTLS})
+		// buildkitd only takes clients with this certificate (addons/yon-system/buildkit.yaml)
+		pod["volumes"] = []map[string]any{{"name": "buildkit-tls", "secret": map[string]any{"secretName": "buildkit-client"}}}
+		mounts = []map[string]any{{"name": "buildkit-tls", "mountPath": buildkitTLS, "readOnly": true}}
+		if s.Target != "cloud" {
+			env = append(env, map[string]any{"name": "YON_PUSH_REGISTRY", "value": "yon-registry:5000"})
+		} else {
+			// Push and read ports differ there (clusters/cloud/addons/registry.yaml);
 			// yon add writes the business's platform on its domain, from yon serve's env.
 			env = append(env,
+				map[string]any{"name": "YON_PUSH_REGISTRY", "value": "yon-registry:5001"},
+				map[string]any{"name": "YON_PULL_REGISTRY", "value": "yon-registry:5000"},
 				map[string]any{"name": "YON_TARGET", "value": "cloud"},
 				map[string]any{"name": "YON_DOMAIN", "value": CloudDomain()},
 				map[string]any{"name": "YON_PLATFORM", "value": CloudPlatform()})
@@ -736,7 +747,7 @@ func (s *Server) jobSpec(jobName, id, service, project string, argv []string, se
 	}
 	pod["containers"] = []map[string]any{{
 		"name": "yon", "image": s.Image, "imagePullPolicy": "Always",
-		"command": command, "env": env,
+		"command": command, "env": env, "volumeMounts": mounts,
 	}}
 	return map[string]any{
 		"apiVersion": "batch/v1", "kind": "Job",

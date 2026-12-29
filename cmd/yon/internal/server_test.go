@@ -288,6 +288,10 @@ func TestJobSpecOnK3s(t *testing.T) {
 	if _, ok := pod(kind)["hostNetwork"]; ok {
 		t.Error("kind Job must stay on the pod network")
 	}
+	// buildkitd refuses a client without its certificate
+	if v, _ := json.Marshal(pod(kind)["volumes"]); env(kind)["YON_BUILDKIT_TLS"] != "/etc/buildkit-tls" || !strings.Contains(string(v), `"secretName":"buildkit-client"`) {
+		t.Errorf("kind Job has no buildkitd certificate: %s", v)
+	}
 
 	k3s := (&Server{Target: "k3s"}).jobSpec("deploy-1", "1", "web", "", []string{"yon", "add"}, nil, "sam")
 	e := env(k3s)
@@ -296,6 +300,9 @@ func TestJobSpecOnK3s(t *testing.T) {
 	}
 	if _, ok := e["YON_PUSH_REGISTRY"]; ok {
 		t.Error("k3s: YON_PUSH_REGISTRY set, want localhost:5001 as is")
+	}
+	if _, ok := e["YON_BUILDKIT_TLS"]; ok || pod(k3s)["volumes"] != nil {
+		t.Error("k3s: the loopback buildkitd has no certificate to mount")
 	}
 	if p := pod(k3s); p["hostNetwork"] != true || p["dnsPolicy"] != "ClusterFirstWithHostNet" {
 		t.Errorf("k3s pod: hostNetwork=%v dnsPolicy=%v", p["hostNetwork"], p["dnsPolicy"])
@@ -319,7 +326,8 @@ func TestJobSpecOnCloud(t *testing.T) {
 	}
 	want := map[string]string{
 		"YON_TARGET": "cloud", "YON_DOMAIN": "acme.example", "YON_PLATFORM": "acme",
-		"YON_BUILDKIT": "tcp://buildkitd.yon-system:1234", "YON_PUSH_REGISTRY": "yon-registry:5000",
+		"YON_BUILDKIT": "tcp://buildkitd.yon-system:1234", "YON_PUSH_REGISTRY": "yon-registry:5001",
+		"YON_PULL_REGISTRY": "yon-registry:5000", "YON_BUILDKIT_TLS": "/etc/buildkit-tls",
 	}
 	for k, v := range want {
 		if got[k] != v {
