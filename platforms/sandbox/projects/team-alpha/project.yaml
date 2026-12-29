@@ -1,2 +1,4 @@
 project:
   name: team-alpha
+  # <service>.<project>.<domain>: not one of its own names (addons/host-guard.yaml)
+  hosts: [web.team-alpha.yon.localhost]
