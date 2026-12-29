@@ -6,6 +6,8 @@ Self-hosted platform for deploying full-stack apps: like Vercel, but for backend
 
 Paste a repo link (CLI or UI), or let it scaffold one: it builds, ships, routes, and provisions a database. Apps that need API keys get them as secrets; apps that can run on what YON hosts (Postgres, Keycloak login, a local model) need nothing. Every change is a git commit that ArgoCD syncs, so the repo is the whole state of the platform: services, projects, secrets wiring, alerts. Drive it from the CLI or the web UI.
 
+![The services page of a fresh sandbox: each app with its health, project and environment](docs/images/services.png)
+
 ```mermaid
 flowchart LR
   dev["yon add / yon new / UI"] -->|build + push image| reg["registry"]
@@ -51,6 +53,8 @@ yon up
 yon new hello        # writes a FastAPI + Next.js + Postgres app to ../hello and deploys it
 yon status hello     # sync, health and URL
 ```
+
+ArgoCD checks your repo every three minutes, so `yon status` can take that long to show a new service.
 
 It's at `https://hello.yon.localhost`, and YON's own UI at `https://yon.yon.localhost` (user `owner`). Certificates come from a local CA that `yon up` creates once in `~/.config/yon/ca`. Trust it once:
 

@@ -362,6 +362,16 @@ ARGOCD_SET=()
 helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm -n argocd \
   --version "$ARGOCD_VERSION" -f clusters/argocd-values.yaml "${ARGOCD_SET[@]}" --set-file 'configs.cm.oidc\.config'="$OIDC" --wait --timeout 15m >/dev/null
 
+# Prometheus' resource types first: most addons ship a ServiceMonitor or PodMonitor,
+# but the chart that brings the types syncs after them (wave 4), so a new cluster
+# spent its retries waiting. kube-prometheus-stack takes them over when it syncs.
+# Not on k3s: a running home cluster has them, and its own chart version.
+if [ "$TARGET" != k3s ]; then
+  KPS=addons/kube-prometheus-stack.yaml
+  helm show crds kube-prometheus-stack --repo "$(sed -n 's/^ *repoURL: //p' "$KPS")" \
+    --version "$(sed -n 's/^ *targetRevision: "\(.*\)"/\1/p' "$KPS")" | kubectl apply --server-side --force-conflicts -f - >/dev/null
+fi
+
 # Step 8: root app pointing ArgoCD at this repo
 sed -e "s|@YON_DOMAIN@|$DOMAIN|" -e "s|@YON_PLATFORM@|${YON_PLATFORM:-}|" \
   -e "s|@YON_ACME_EMAIL@|${YON_ACME_EMAIL:-}|" -e "s|@YON_ACME_ISSUER@|${YON_ACME_ISSUER:-}|" "clusters/$TARGET.yaml" | kubectl apply -f -

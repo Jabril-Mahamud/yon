@@ -9,7 +9,7 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:   "yon",
-	Short: "Run the YON platform on the host's k3s (Kind is an optional sandbox)",
+	Short: "Deploy full-stack apps to your own Kubernetes: a Kind sandbox, k3s or a cloud VM",
 	// Errors are printed once by Execute; cobra's usage dump buries them.
 	SilenceUsage:  true,
 	SilenceErrors: true,

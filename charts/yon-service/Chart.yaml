@@ -2,4 +2,4 @@ apiVersion: v2
 name: yon-service
 description: Renders a YON service from service.yaml + <env>/values.yaml
 type: application
-version: 0.4.0
+version: 0.4.1

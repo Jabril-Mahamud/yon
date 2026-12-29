@@ -1,4 +1,5 @@
-# The shared Postgres takes connections from projects and the platform only: a
+# The shared Postgres takes connections from projects, services that asked for a
+# database, and the platform only: a
 # pod in any other namespace (a leaked kubectl run, a future unlabelled app)
 # can't even reach the port. Credentials still gate everything that can.
 # A new pod is REJECTed for its first few seconds (kube-router syncs its IP late):
@@ -18,6 +19,9 @@ spec:
         # Every project with postgres: true
         - namespaceSelector:
             matchExpressions: [{ key: yon.dev/project, operator: Exists }]
+        # A service outside any project (yon new on the sandbox) with postgres: true
+        - namespaceSelector:
+            matchLabels: { yon.dev/postgres: "true" }
         # keycloak: its DB. crossplane-system: provider-sql makes roles and DBs.
         # cnpg-system: the operator polls each instance. monitoring: the metrics
         # scrape and a Grafana Postgres datasource.
