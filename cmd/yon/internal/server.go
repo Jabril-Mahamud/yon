@@ -687,6 +687,7 @@ func (s *Server) startJob(req DeployRequest, name string, argv []string, by stri
 // literal stops Kubernetes expanding $(VAR) in a container's env and command:
 // "$(GH_TOKEN)" typed into a form would become the push token.
 func literal(s string) string { return strings.ReplaceAll(s, "$", "$$") }
+
 // buildkitTLS is where a deploy Job mounts its buildkitd client certificate.
 const buildkitTLS = "/etc/buildkit-tls"
 
