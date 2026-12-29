@@ -1,3 +1,0 @@
-ok   hostports: pods fit the namespace grants
-ok   yon-ui: pods fit the namespace grants
-ok   checker rejects a hostNetwork service without its privileged grant

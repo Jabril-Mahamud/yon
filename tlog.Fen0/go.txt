@@ -1,3 +1,0 @@
-?   	github.com/Jabril-Mahamud/yon/cmd/yon	[no test files]
-ok  	github.com/Jabril-Mahamud/yon/cmd/yon/cmd	2.448s
-ok  	github.com/Jabril-Mahamud/yon/cmd/yon/internal	2.410s
