@@ -107,7 +107,7 @@ func HasDockerfile(dir string) bool {
 
 // DetectPort reads EXPOSE from the Dockerfile, else guesses from the stack.
 func DetectPort(dir string) (int, error) {
-	if df, err := os.ReadFile(filepath.Join(dir, "Dockerfile")); err == nil {
+	if df, err := readSource(filepath.Join(dir, "Dockerfile")); err == nil {
 		if m := exposeRe.FindSubmatch(df); m != nil {
 			return strconv.Atoi(string(m[1]))
 		}
@@ -179,7 +179,7 @@ service:
 `))
 
 // Kind's host keeps the :8080 port mapping; the chart strips it for the
-// Ingress. k3s gets a LAN name, plain http like the other homelab services.
+// Ingress. k3s gets a LAN name, plain http like other LAN services.
 // Cloud: <host>.<domain>, one label under the domain like the overlay's own
 // (clusters/cloud/addons/cloud.libsonnet), so the *.<domain> record and Let's
 // Encrypt cover it; TLS is the chart's default.

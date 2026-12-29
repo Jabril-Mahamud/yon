@@ -57,7 +57,7 @@ func ImageTag(dir string) string {
 // git pathspecs, plus the files that define the build. Anything else (no file,
 // a denylist) is the whole repo.
 func buildInputs(dir string) []string {
-	body, err := os.ReadFile(filepath.Join(dir, ".dockerignore"))
+	body, err := readSource(filepath.Join(dir, ".dockerignore"))
 	if err != nil {
 		return []string{"."}
 	}

@@ -45,6 +45,21 @@ func AllServices(root string) ([]ServiceRef, error) {
 	return refs, nil
 }
 
+// FreeID refuses an id another service has: project a's "b-web" and project
+// a-b's "web" would share a source Secret, a database and an ArgoCD app name.
+func FreeID(root, id string) error {
+	refs, err := AllServices(root)
+	if err != nil {
+		return err
+	}
+	for _, r := range refs {
+		if r.ID == id {
+			return fmt.Errorf("another service already uses the id %s: pick another --name", id)
+		}
+	}
+	return nil
+}
+
 // Lint is what `yon validate` checks without a cluster: names and secret
 // keys the chart would carry into k8s, then a full render.
 func Lint(root string, ref ServiceRef) error {

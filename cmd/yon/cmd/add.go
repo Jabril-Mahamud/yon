@@ -77,6 +77,9 @@ func runAdd(cmd *cobra.Command, args []string) error {
 	// found now would never be declared.
 	var optional []string
 	if !exists {
+		if err := internal.FreeID(root, svc.ID()); err != nil {
+			return err
+		}
 		optional = detect(&svc, src)
 	}
 	if addDryRun {
@@ -162,7 +165,7 @@ func buildWithSecrets(svc *internal.Service, src string, optional []string) (map
 	if err != nil || len(svc.Secrets) == 0 {
 		return refs, err
 	}
-	return refs, internal.CreateSecret(svc.ID(), svc.Secrets, values)
+	return refs, internal.SetSecrets(svc.ID(), svc.Secrets, values)
 }
 
 // detect fills in what the repo says it needs: a database when its compose
