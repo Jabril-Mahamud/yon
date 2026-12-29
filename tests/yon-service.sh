@@ -78,6 +78,8 @@ check "single port routes /" \
   '.[] | select(.kind == "Ingress") | .spec.rules[0].http.paths == [{"path":"/","pathType":"Prefix","backend":{"service":{"name":"hello","port":{"name":"http"}}}}]'
 check "ExternalSecret pulls each listed key from <service>-secrets" \
   '.[] | select(.kind == "ExternalSecret") | .spec.data == [{"secretKey":"APP_JWT_SECRET","remoteRef":{"key":"hello-secrets","property":"APP_JWT_SECRET"}}]'
+check "postgres: its namespace is let through to the shared Postgres (allow-db-clients)" \
+  '.[] | select(.kind == "Namespace") | .metadata.labels["yon.dev/postgres"] == "true"'
 check "postgres is a YonPostgres claim, not raw provider-sql resources" \
   'all(.[]; .kind != "Database" and .kind != "Role") and ([.[] | select(.kind == "YonPostgres") | .apiVersion] == ["yon.dev/v1alpha1"])'
 check "claim names the database after the service" \
@@ -161,6 +163,8 @@ check "OTel env reaches containers without postgres too" \
   '[.[] | select(.kind == "Deployment") | .spec.template.spec.containers[].env | any(.name == "OTEL_SERVICE_NAME")] | all'
 check "explicit probe kept" \
   '.[] | select(.kind == "Deployment") | .spec.template.spec.containers[0].readinessProbe.httpGet.path == "/health"'
+check "no postgres: its namespace isn't let through to the shared Postgres" \
+  '.[] | select(.kind == "Namespace") | .metadata.labels["yon.dev/postgres"] == null'
 check "no postgres, no secrets: no YonPostgres or ExternalSecret" \
   'all(.[]; .kind != "YonPostgres" and .kind != "ExternalSecret")'
 

@@ -82,6 +82,8 @@ git add addons clusters && git commit -qm "chore: use my fork" && git push -q "$
 
 ok "yon up without a token finishes" up
 ok "... the root app reads the fork" grep -q "repoURL: $W" "$LOG"
+ok "... after Prometheus' resource types, which most addons need" \
+  grep -q . <(awk '/^helm show crds kube-prometheus-stack .*--version [0-9]/ {c=NR} /^kind: Application/ {r=NR} END {if (c && r && c < r) print "ordered"}' "$LOG")
 ok "... with no repo credentials" no grep -q 'secret-type: repo-creds' "$LOG"
 ok "... and drops ones left by an earlier token" grep -q 'delete secret yon-repo-creds' "$LOG"
 ok "... and builds the UI image the manifests name" \

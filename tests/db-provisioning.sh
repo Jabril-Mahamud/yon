@@ -46,11 +46,12 @@ for want in 'get secret yon-pg-superuser' \
   if grep -qF -- "$want" "$KIND_UP"; then echo "ok   kind-up has $want"; else echo "FAIL kind-up has $want"; FAILED=1; fi
 done
 
-# Step 4: only projects and the platform reach the DB port
+# Step 4: only projects, services with a database and the platform reach the DB port
 OUT=$(docs addons/infra/*.yaml)
-check "platform-db NetworkPolicy admits projects, keycloak, crossplane, cnpg, monitoring" \
+check "platform-db NetworkPolicy admits projects, services with postgres: true, keycloak, crossplane, cnpg, monitoring" \
   '[.[] | select(.kind == "NetworkPolicy" and .metadata.namespace == "platform-db")] | length == 1
    and (.[0] | .spec.podSelector == {} and .spec.ingress[0].from[1].namespaceSelector.matchExpressions[0] == {"key":"yon.dev/project","operator":"Exists"}
-   and (.spec.ingress[0].from[2].namespaceSelector.matchExpressions[0].values | sort) == ["cnpg-system","crossplane-system","keycloak","monitoring"])'
+   and .spec.ingress[0].from[2].namespaceSelector.matchLabels == {"yon.dev/postgres":"true"}
+   and (.spec.ingress[0].from[3].namespaceSelector.matchExpressions[0].values | sort) == ["cnpg-system","crossplane-system","keycloak","monitoring"])'
 
 exit $FAILED

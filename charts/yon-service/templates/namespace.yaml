@@ -18,6 +18,10 @@ metadata:
   labels:
     {{- include "yon.labels" . | nindent 4 }}
     yon.dev/guarded: "true"
+    {{- if $svc.postgres }}
+    # Lets it through to the shared Postgres (addons/infra/platform-db-netpol.yaml)
+    yon.dev/postgres: "true"
+    {{- end }}
     {{- if $svc.privileged }}
     yon.dev/privileged: "true"
     {{- end }}

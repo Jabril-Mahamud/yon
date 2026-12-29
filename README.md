@@ -52,6 +52,8 @@ yon new hello        # writes a FastAPI + Next.js + Postgres app to ../hello and
 yon status hello     # sync, health and URL
 ```
 
+ArgoCD checks your repo every three minutes, so `yon status` can take that long to show a new service.
+
 It's at `https://hello.yon.localhost`, and YON's own UI at `https://yon.yon.localhost` (user `owner`). Certificates come from a local CA that `yon up` creates once in `~/.config/yon/ca`. Trust it once:
 
 ```bash
