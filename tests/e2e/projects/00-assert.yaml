@@ -35,3 +35,6 @@ commands:
       if kubectl auth can-i create deployments -n team-beta $AS; then exit 1; fi
       if kubectl auth can-i create rolebindings -n team-alpha $AS; then exit 1; fi
       if kubectl auth can-i create namespaces $AS; then exit 1; fi
+      for r in ingresses networkpolicies services secrets serviceaccounts/token; do
+        if kubectl auth can-i create $r -n team-alpha $AS; then exit 1; fi
+      done

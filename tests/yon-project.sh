@@ -27,12 +27,16 @@ check "namespace labelled managed-by yon" \
   '.[] | select(.kind == "Namespace") | .metadata.labels["app.kubernetes.io/managed-by"] == "yon"'
 check "deployer ServiceAccount in the project namespace" \
   '.[] | select(.kind == "ServiceAccount") | .metadata.name == "team-alpha-deployer" and .metadata.namespace == "team-alpha"'
-check "RoleBinding (not ClusterRoleBinding) to the built-in edit role" \
-  '.[] | select(.kind == "RoleBinding") | .metadata.namespace == "team-alpha" and .roleRef == {"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"edit"}'
-check "binding subject is the deployer" \
-  '.[] | select(.kind == "RoleBinding") | .subjects | any(. == {"kind":"ServiceAccount","name":"team-alpha-deployer","namespace":"team-alpha"})'
-check "people in the project's Keycloak group get the same edit role" \
-  '.[] | select(.kind == "RoleBinding") | .subjects | any(. == {"kind":"Group","name":"oidc:team-alpha","apiGroup":"rbac.authorization.k8s.io"})'
+check "members get yon-member and view, by RoleBinding in the project namespace only" \
+  '[.[] | select(.kind == "RoleBinding") | [.metadata.namespace, .roleRef.kind, .roleRef.name]] | sort == [["team-alpha","ClusterRole","view"],["team-alpha","Role","yon-member"]]'
+check "both bindings: the deployer and the project's Keycloak group" \
+  '[.[] | select(.kind == "RoleBinding") | .subjects] | all(. == [{"kind":"ServiceAccount","name":"team-alpha-deployer","namespace":"team-alpha"},{"kind":"Group","name":"oidc:team-alpha","apiGroup":"rbac.authorization.k8s.io"}])'
+# An allowlist: Ingress would let a member take another app's hostname, NetworkPolicy
+# lift the isolation, serviceaccounts/token and roles widen their own access
+check "yon-member writes workloads and their config, nothing else" \
+  '[.[] | select(.kind == "Role") | .rules[].resources[]] | sort == ["configmaps","cronjobs","daemonsets","deployments","deployments/scale","horizontalpodautoscalers","jobs","persistentvolumeclaims","pods","pods/attach","pods/eviction","pods/exec","pods/portforward","replicasets","replicasets/scale","statefulsets","statefulsets/scale"]'
+check "yon-member has no wildcard" \
+  '[.[] | select(.kind == "Role") | .rules[] | (.apiGroups + .resources + .verbs)[]] | index("*") == null'
 check "nothing cluster-scoped besides the namespace" \
   'all(.[]; .kind == "Namespace" or .metadata.namespace == "team-alpha")'
 
@@ -57,8 +61,8 @@ check "AppProject roles: acme-admin all, acme-member get/sync/action/logs, acme-
     {"name":"admin","groups":["acme-admin"],"policies":["p, proj:team-alpha:admin, applications, *, team-alpha/*, allow","p, proj:team-alpha:admin, logs, get, team-alpha/*, allow"]},
     {"name":"member","groups":["acme-member"],"policies":["p, proj:team-alpha:member, applications, get, team-alpha/*, allow","p, proj:team-alpha:member, applications, sync, team-alpha/*, allow","p, proj:team-alpha:member, applications, action/*, team-alpha/*, allow","p, proj:team-alpha:member, logs, get, team-alpha/*, allow"]},
     {"name":"viewer","groups":["acme-viewer"],"policies":["p, proj:team-alpha:viewer, applications, get, team-alpha/*, allow"]}]'
-check "platform groups bind admin / edit / view in the project namespace" \
-  '[.[] | select(.kind == "RoleBinding" and (.metadata.name | startswith("platform-"))) | {(.subjects[0].name): .roleRef.name}] | add == {"oidc:acme-admin":"admin","oidc:acme-member":"edit","oidc:acme-viewer":"view"} and all(.[] | select(.kind == "RoleBinding"); .metadata.namespace == "team-alpha")'
+check "platform groups: admin and viewer get the built-in roles, member gets yon-member and view" \
+  '([.[] | select(.kind == "RoleBinding") | .roleRef.name as $r | .subjects[] | select(.name | startswith("oidc:acme-")) | [.name, $r]] | sort == [["oidc:acme-admin","admin"],["oidc:acme-member","view"],["oidc:acme-member","yon-member"],["oidc:acme-viewer","view"]]) and all(.[] | select(.kind == "RoleBinding"); .metadata.namespace == "team-alpha")'
 OUT=$(helm template team-alpha "$CHART" -f platforms/sandbox/projects/team-alpha/project.yaml 2>/dev/null || true)
 check "no platform, no platform bindings (Kind's sandbox keeps its per-project group)" \
   '[.[] | select(.kind == "RoleBinding" and (.metadata.name | startswith("platform-")))] == []'
