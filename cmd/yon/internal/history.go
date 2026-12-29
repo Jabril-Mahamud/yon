@@ -114,7 +114,7 @@ var manifestTypes = []string{
 // CheckPushed fails before a commit that would leave pods in ImagePullBackOff.
 func CheckPushed(images map[string]string) error {
 	client := http.Client{Timeout: 5 * time.Second}
-	host := pushRef(Registry) // in a pod, the registry's other name
+	host := pullHost() // in a pod, the registry's other name
 	for img, tag := range images {
 		req, _ := http.NewRequest(http.MethodHead, "http://"+host+"/v2/"+img+"/manifests/"+tag, nil)
 		// buildx pushes OCI indexes; without Accept the registry 404s them.

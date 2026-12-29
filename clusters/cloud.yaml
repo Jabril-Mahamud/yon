@@ -21,8 +21,8 @@ spec:
       # ingress-nginx: Kind's binds host ports on a labelled node. The rest name
       # *.yon.localhost hosts or read platforms/sandbox: the overlay syncs them
       # rewritten for YON_DOMAIN and YON_PLATFORM. realm.yaml: Kind's fixtures
-      # (realm.jsonnet ships the cloud's own). yon-ui/*: chart values, not manifests.
-      exclude: "{ingress-nginx.yaml,services.yaml,projects.yaml,project-services.yaml,kube-prometheus-stack.yaml,keycloak/ingress.yaml,keycloak/realm.yaml,yon-system/yon-ui.yaml,yon-system/yon-ui/*}"
+      # (realm.jsonnet ships the cloud's own). buildkit.yaml: pushes differ (buildkit.jsonnet). yon-ui/*: chart values, not manifests.
+      exclude: "{ingress-nginx.yaml,services.yaml,projects.yaml,project-services.yaml,kube-prometheus-stack.yaml,keycloak/ingress.yaml,keycloak/realm.yaml,yon-system/buildkit.yaml,yon-system/yon-ui.yaml,yon-system/yon-ui/*}"
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

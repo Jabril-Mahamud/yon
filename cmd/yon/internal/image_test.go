@@ -287,3 +287,36 @@ func TestHasImageRefs(t *testing.T) {
 		}
 	}
 }
+
+// Problem: anyone who reaches buildkitd can push any image, so it asks clients
+// for a certificate; without it the builder can't connect.
+// Fix: YON_BUILDKIT_TLS adds the mounted files to the builder. Unset (k3s's
+// loopback buildkitd), none.
+func TestBuilderClientCertificate(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no docker: the builder doesn't exist yet
+	t.Setenv("YON_BUILDKIT", "tcp://b:1234")
+	for dir, want := range map[string][]string{
+		"":     {"docker", "buildx", "create", "--name", "yon", "--driver", "remote", "tcp://b:1234"},
+		"/tls": {"docker", "buildx", "create", "--name", "yon", "--driver", "remote", "--driver-opt", "cacert=/tls/ca.crt,cert=/tls/tls.crt,key=/tls/tls.key", "tcp://b:1234"},
+	} {
+		t.Setenv("YON_BUILDKIT_TLS", dir)
+		calls := fakeRun(t)
+		if _, err := builder(); err != nil || !hasCall(*calls, want...) {
+			t.Errorf("tls %q: calls %q, err %v", dir, *calls, err)
+		}
+	}
+}
+
+// Problem: on cloud the push port only takes buildkitd's certificate, so a
+// deploy Job can't ask it whether a tag exists.
+// Fix: reads go to YON_PULL_REGISTRY when set.
+func TestPullHost(t *testing.T) {
+	t.Setenv("YON_PUSH_REGISTRY", "yon-registry:5001")
+	if got := pullHost(); got != "yon-registry:5001" {
+		t.Errorf("pullHost = %q", got)
+	}
+	t.Setenv("YON_PULL_REGISTRY", "yon-registry:5000")
+	if got := pullHost(); got != "yon-registry:5000" {
+		t.Errorf("pullHost = %q", got)
+	}
+}

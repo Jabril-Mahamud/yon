@@ -146,6 +146,15 @@ func pushRef(ref string) string {
 	return ref
 }
 
+// pullHost is where to ask the registry what it holds. On cloud, pushes go to a
+// port that only takes buildkitd's certificate; reads have their own.
+func pullHost() string {
+	if r := os.Getenv("YON_PULL_REGISTRY"); r != "" {
+		return r
+	}
+	return pushRef(Registry)
+}
+
 // BuildAndPush builds ref and pushes it to the YON registry, where the
 // cluster pulls it like any cloud registry. buildArgs are KEY=VALUE,
 // Dockerfile builds only. With YON_BUILDKIT set (a pod: no Docker daemon)
@@ -181,7 +190,12 @@ func builder() ([]string, error) {
 		return nil, nil
 	}
 	if exec.Command("docker", "buildx", "inspect", "yon").Run() != nil {
-		if err := run("docker", "buildx", "create", "--name", "yon", "--driver", "remote", addr); err != nil {
+		create := []string{"buildx", "create", "--name", "yon", "--driver", "remote"}
+		// A mounted cert-manager Secret; k3s's loopback buildkitd has none
+		if d := os.Getenv("YON_BUILDKIT_TLS"); d != "" {
+			create = append(create, "--driver-opt", "cacert="+d+"/ca.crt,cert="+d+"/tls.crt,key="+d+"/tls.key")
+		}
+		if err := run("docker", append(create, addr)...); err != nil {
 			return nil, err
 		}
 	}

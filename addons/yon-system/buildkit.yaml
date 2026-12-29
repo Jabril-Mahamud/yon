@@ -3,6 +3,78 @@
 # and pushes as it builds. Railpack is a BuildKit frontend, so one engine
 # covers Dockerfile and no-Dockerfile repos. Kind's: k3s runs
 # clusters/k3s/addons/buildkit.yaml (host network, loopback only).
+# Clients need a certificate: whoever drives buildkitd can push any image and
+# read every build's layers. A network policy alone can't tell them apart, since
+# a Dockerfile's RUN steps share buildkitd's own network, loopback included.
+# The CA is its own: anything signed by yon-ca (every Ingress cert) must not count.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: buildkit-selfsigned
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: buildkit-ca
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  isCA: true
+  commonName: yon buildkit CA
+  secretName: buildkit-ca
+  duration: 87600h
+  privateKey: { algorithm: ECDSA, size: 256 }
+  issuerRef: { name: buildkit-selfsigned }
+---
+# Namespaced, so only yon-system can ask it for a certificate
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: buildkit-ca
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  ca:
+    secretName: buildkit-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: buildkitd
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  secretName: buildkitd-tls
+  duration: 8760h
+  privateKey: { algorithm: ECDSA, size: 256 }
+  dnsNames: [buildkitd.yon-system]
+  usages: [server auth]
+  issuerRef: { name: buildkit-ca }
+---
+# Deploy Jobs mount this one (Server.jobSpec)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: buildkit-client
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  secretName: buildkit-client
+  duration: 8760h
+  privateKey: { algorithm: ECDSA, size: 256 }
+  commonName: yon-deploy
+  usages: [client auth]
+  issuerRef: { name: buildkit-ca }
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -25,7 +97,9 @@ metadata:
   name: buildkitd
   namespace: yon-system
   annotations:
-    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-wave: "4"
+    # It reads its certificate once, at start
+    secret.reloader.stakater.com/reload: buildkitd-tls
 spec:
   replicas: 1
   selector:
@@ -37,7 +111,14 @@ spec:
       containers:
         - name: buildkitd
           image: moby/buildkit:v0.35.2
-          args: [--addr, tcp://0.0.0.0:1234, --config, /etc/buildkit/buildkitd.toml]
+          args:
+            - --addr
+            - tcp://0.0.0.0:1234
+            - --tlscacert=/etc/buildkit-tls/ca.crt
+            - --tlscert=/etc/buildkit-tls/tls.crt
+            - --tlskey=/etc/buildkit-tls/tls.key
+            - --config
+            - /etc/buildkit/buildkitd.toml
           # ponytail: privileged, building mounts filesystems. Rootless needs
           # unconfined seccomp/AppArmor, flaky on Kind (ui.md risk 3).
           securityContext:
@@ -53,11 +134,16 @@ spec:
           volumeMounts:
             - name: config
               mountPath: /etc/buildkit
+            - name: tls
+              mountPath: /etc/buildkit-tls
+              readOnly: true
             - name: cache
               mountPath: /var/lib/buildkit
       volumes:
         - name: config
           configMap: { name: buildkitd }
+        - name: tls
+          secret: { secretName: buildkitd-tls }
         # Layer cache dies with the pod: a restart means a cold rebuild, nothing lost.
         - name: cache
           emptyDir: {}
@@ -75,3 +161,21 @@ spec:
     - name: buildkit
       port: 1234
       targetPort: buildkit
+---
+# Second lock: only yon-system's own pods (deploy Jobs) reach it at all
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: buildkitd
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  podSelector:
+    matchLabels: { app: buildkitd }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - { port: 1234, protocol: TCP }
