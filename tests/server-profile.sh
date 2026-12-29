@@ -363,6 +363,8 @@ check "registry: the node's port is read-only, the push port takes certificates 
   '.[] | select(.kind == "ConfigMap" and .metadata.name == "registry") | .data | (."read.yml" | test("readonly: \\{ enabled: true \\}") and test(":5000")) and (."push.yml" | test("clientcas: ") and test(":5001"))'
 check "registry: the read process mounts the store read-only" \
   '.[] | select(.kind == "Deployment" and .metadata.name == "registry") | .spec.template.spec.containers[] | select(.args == ["/etc/registry/read.yml"]) | .volumeMounts[] | select(.name == "data") | .readOnly == true'
+check "registry: its disk syncs with it, not before (local-path binds on first use: a deadlock)" \
+  'map(select(.metadata.name == "registry" and (.kind | IN("Deployment", "PersistentVolumeClaim"))) | .metadata.annotations["argocd.argoproj.io/sync-wave"]) | length == 2 and (unique | length == 1)'
 check "registry: only buildkitd reaches the push port" \
   '.[] | select(.kind == "NetworkPolicy" and .metadata.name == "registry") | [.spec.ingress[] | select(any(.ports[]; .port == 5001)) | .from] == [[{"podSelector":{"matchLabels":{"app":"buildkitd"}}}]]'
 check "builds reach DNS, the registry and public web ports, nothing private" \

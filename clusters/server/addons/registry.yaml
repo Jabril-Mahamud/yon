@@ -56,7 +56,7 @@ metadata:
   name: registry
   namespace: yon-system
   annotations:
-    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-wave: "4" # with the Deployment: local-path binds on first use, and ArgoCD waits for Bound
     # The only copy of the built images: never pruned with the app
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
