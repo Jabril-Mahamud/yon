@@ -1,8 +1,0 @@
-ok   cert-manager from jetstack, pinned
-ok   cert-manager installs its CRDs
-ok   cert-manager at wave 2, before services
-ok   ClusterIssuer yon-ca signs with the yon-ca secret
-ok   issuer after the CRDs (wave 3)
-ok   kind-up creates the CA once, outside the repo
-ok   CA is a CA (basicConstraints)
-ok   kind-up loads it as the yon-ca secret in cert-manager
