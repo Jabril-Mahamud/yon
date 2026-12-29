@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import type { Service, Status } from "./api";
+import { isDeployOf, type Service, type Status } from "./api";
 import { deployVerdict, serviceVerdict, verdict, type Verdict } from "./health";
 import { argoURL, logsURL, metricsURL, tracesURL } from "./links";
 import { useDeploys, useStatus } from "./queries";
@@ -174,7 +174,7 @@ export const Panel = ({ s, status, onClose }: { s: Service; status: Status; onCl
             Deploys
           </button>
         </div>
-        <div className="panel-body">{tab === "overview" ? <Overview s={s} status={status} /> : <ServiceDeploys name={s.name} />}</div>
+        <div className="panel-body">{tab === "overview" ? <Overview s={s} status={status} /> : <ServiceDeploys s={s} />}</div>
       </aside>
     </>
   );
@@ -281,9 +281,9 @@ const Overview = ({ s, status }: { s: Service; status: Status }) => {
   );
 };
 
-const ServiceDeploys = ({ name }: { name: string }) => {
+const ServiceDeploys = ({ s }: { s: Service }) => {
   const deploys = useDeploys();
-  const mine = (deploys.data ?? []).filter((d) => d.service === name);
+  const mine = (deploys.data ?? []).filter((d) => isDeployOf(d, s));
   return (
     <Loadable query={deploys} empty={mine.length === 0}>
       <ul className="rows">

@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YON API</title>
-<!-- ponytail: Swagger UI from a CDN, so /api/docs needs internet. Vendor it into web/ if that bites. -->
-<link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
+<!-- ponytail: Swagger UI from a CDN, so /api/docs needs internet. Vendor it into web/ if that bites.
+     Hashes pinned: this page runs with the admin's session. -->
+<!-- New version = new hashes: openssl dgst -sha384 -binary <file> | base64 -->
+<link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css" integrity="sha384-wxLW6kwyHktdDGr6Pv1zgm/VGJh99lfUbzSn6HNHBENZlCN7W602k9VkGdxuFvPn" crossorigin="anonymous">
 </head>
 <body>
 <div id="docs"></div>
-<script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+<script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js" integrity="sha384-wmyclcVGX/WhUkdkATwhaK1X1JtiNrr2EoYJ+diV3vj4v6OC5yCeSu+yW13SYJep" crossorigin="anonymous"></script>
 <script>
   // Same origin: "Try it out" rides the oauth2-proxy session cookie.
   SwaggerUIBundle({ url: "/api/openapi.json", dom_id: "#docs" });

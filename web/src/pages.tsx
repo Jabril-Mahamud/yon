@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import type { Deploy, Project, Service } from "./api";
+import { isDeployOf, type Deploy, type Project, type Service } from "./api";
 import { deployVerdict, serviceVerdict, verdict, worst } from "./health";
 import { grafana } from "./links";
 import { useDeploys, useMe, usePlatform, usePlatforms, useProject, useStatus } from "./queries";
@@ -211,8 +211,7 @@ export const ProjectPage = () => {
   const canAdd =
     (me.data?.admin || role === "member" || role === "admin") && me.data?.deploysEnabled && p.data && p.data.platform !== "yon";
   const mine = (status.data?.services ?? []).filter((s) => s.project === project);
-  const names = new Set(mine.map((s) => s.name));
-  const recent = (deploys.data ?? []).filter((d) => names.has(d.service)).slice(0, 5);
+  const recent = (deploys.data ?? []).filter((d) => mine.some((s) => isDeployOf(d, s))).slice(0, 5);
   const selected = mine.find((s) => s.name === search.svc);
   const set = (svc?: string) => navigate({ search: { svc }, replace: true });
   const cards = (rows: Service[]) => <ServiceCards rows={ranked(rows)} selected={selected} onSelect={(s) => set(s.name)} scoped />;
