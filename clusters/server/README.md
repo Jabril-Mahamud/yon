@@ -162,11 +162,18 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 - backups into a throwaway MinIO: archiving on, base backup, WAL and the encrypted secrets dump;
 - realm sync: the owner was untouched and a drifted client was reset.
 
-**Only rendered or run against stand-ins by the tests** (`tests/server-profile.sh`), never on a cluster:
-- `yon-ca` on a server, and the apiserver, ArgoCD, Grafana and the YON UI trusting it;
-- `admin-ssh`, `admin-cidrs`, and `bootstrap.sh` in its current form, as user data or by hand;
-- sites, and two servers on one repo;
-- an app's chart from YON's release tag with its values from the business's repo, in an AppProject that allows those two repos (`addons/platform.jsonnet`), and `yon up` reading that repo for logins;
+**Rehearsed on-prem** on 2026-12-29, following [On your own server](#on-your-own-server) from nothing (Ubuntu 24.04 with systemd and SSH in a privileged Docker container, 4 CPUs and 10 GB; k3s v1.37.4; issuer `yon-ca`, `admin-ssh`, `admin-cidrs`, no Tailscale; a throwaway https git server as the business's repo):
+- `bootstrap.sh` by hand over SSH, then `yon up` to the end in 7 minutes. Every ArgoCD app got to Synced/Healthy without help; the YON UI took 5 minutes more (its login secret is now retried at once, which should shorten that);
+- a service with a folder for this site ran and answered over HTTPS; one with only another site's folder didn't;
+- the YON UI image built and pushed with buildkitd's certificates; the UI leads to Keycloak's login form (nobody logged in);
+- from a pod in the business's project: no buildkitd, registry, database, API server, kubelet, SSH or LAN; 403 on Keycloak's admin pages; a privileged pod refused;
+- the hostname rule warned about `keycloak.`, `yon.` and wildcard hosts; members could change Deployments, not Ingresses or Secrets;
+- the image clean-up ran, kept the image in use and lifted its deploy block, and refused to run while nothing was listed as in use.
+
+**Only rendered or run against stand-ins by the tests**, never on a cluster:
+- two servers on one repo at the same time;
+- `bootstrap.sh` as a cloud VM's user data;
+- an app deployed from the UI, and a login for a business's app;
 
 **Never run at all:**
 - real ACME (HTTP-01 needs public DNS and 80) and real DNS;
@@ -176,9 +183,10 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 - an arm64 machine (the image builds for arm64; nothing ran on one);
 - a private business repo with its token, and a deploy from the UI into it.
 
-**Known gaps** (each also has a `shortcut:` comment in the code):
+**Known gaps** (most also have a `shortcut:` comment in the code):
 - Railpack images run as uid 65532. They work only if they never write outside `/tmp` or a volume. `readOnlyRootFilesystem` is off.
 - Realm sync: an edit to an existing user (email, groups) is a console change.
 - Backups: whether app DB passwords match after a restore onto a new server is untested; turning backups on restarts yon-pg once.
 - Apps deploy from the UI only, from GitHub repos, and a login needs an edit by hand ([Deploying apps](#deploying-apps)).
-- On the first `yon up`, the ExternalSecret for yon-ui backs off (up to ~5 min) before app-clients.sh has made its source secret. It recovers by itself.
+- On the first `yon up`, the YON UI comes up some minutes after it ends: ArgoCD has been retrying since before its login secret existed. It recovers by itself.
+- A git server whose certificate a private CA signed: ArgoCD doesn't trust it. Add the CA to `argocd-tls-certs-cm` by hand (key: the git host's name); `yon up` itself needs it in the workstation's trust store.
