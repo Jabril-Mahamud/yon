@@ -1,0 +1,28 @@
+# Keeps one issue listing pins that are behind or have a published advisory
+# (scripts/check-versions.py). It never fails over an old pin or a dead source.
+name: check-versions
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: check-versions
+
+jobs:
+  check:
+    # A fork's schedule would open issues nobody asked for
+    if: github.repository == 'Jabril-Mahamud/yon'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - shell: bash # with pipefail, or tee would hide a crash
+        run: python3 scripts/check-versions.py --issue "$GITHUB_REPOSITORY" | tee "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
