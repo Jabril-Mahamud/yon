@@ -1,0 +1,18 @@
+ok   ArgoCD knows its public URL (OIDC redirect)
+ok   ArgoCD RBAC: yon-admins group is admin
+ok   ArgoCD RBAC: no default role, so a login sees only its platform's apps
+ok   ArgoCD RBAC reads the groups claim
+ok   ArgoCD serves plain http behind a TLS ingress
+ok   kind-up renders ArgoCD's oidc.config with the YON CA as rootCA
+ok   ArgoCD client secret comes from a part-of=argocd secret, not git
+ok   kind-up labels argocd-oidc part-of argocd (ArgoCD only reads those)
+ok   kind-up upgrades ArgoCD every run
+ok   with clusters/argocd-values.yaml
+ok   ArgoCD counts CronJobs healthy whatever their last Job did
+ok   ArgoCD repo-server liveness tolerates a busy disk (10s timeout, >=5 min of failures)
+ok   Grafana logs in through Keycloak's yon realm
+ok   Grafana: yon-admins Admin in Main, platform groups None, no group refused (strict)
+ok   Grafana verifies Keycloak with the YON CA and reads the secret from a file
+ok   Grafana mounts grafana-oidc (made by kind-up)
+ok   Grafana root_url + TLS ingress
+ok   kind-up creates grafana-oidc in monitoring

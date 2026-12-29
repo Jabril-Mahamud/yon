@@ -1,0 +1,10 @@
+ok   ApplicationSet named services in argocd
+ok   syncs after platform infra (wave 7)
+ok   git generator over platforms/sandbox/services/* on main (yon add pushes there)
+ok   app named after the service
+ok   renders charts/yon-service from main
+ok   values: service.yaml, then local/values.yaml
+ok   deploys into a namespace named after the service
+ok   auto-sync with prune and self-heal
+ok   retries failed syncs (Database CRD may land late)
+ok   root app names main, not HEAD

@@ -1,0 +1,10 @@
+ok   every container gets OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET
+ok   issuer is Keycloak's yon realm
+ok   client id is the service name
+ok   client secret from the synced <service>-secrets
+ok   ExternalSecret pulls OIDC_CLIENT_SECRET
+ok   project client id is project-prefixed (realm clients are global)
+ok   container env overrides an OIDC var by name, no duplicates
+ok   two containers: both get OIDC_*
+ok   no auth: no OIDC_* env
+ok   auth without OIDC_CLIENT_SECRET in secrets
