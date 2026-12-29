@@ -40,7 +40,8 @@ rules:
   - apiGroups: [autoscaling]
     resources: [horizontalpodautoscalers]
     verbs: [create, update, patch, delete]
-{{- /* Reading is the built-in view role (no Secrets). One binding per role: yon-member, view */}}
+{{- /* Reading is the built-in view role. It leaves out Secrets, but that is no wall: a member's own
+pod can mount any Secret of this namespace. One binding per role: yon-member, view */}}
 {{- range $kind, $role := dict "Role" "yon-member" "ClusterRole" "view" }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
