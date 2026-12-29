@@ -6,6 +6,8 @@ Self-hosted platform for deploying full-stack apps: like Vercel, but for backend
 
 Paste a repo link (CLI or UI), or let it scaffold one: it builds, ships, routes, and provisions a database. Apps that need API keys get them as secrets; apps that can run on what YON hosts (Postgres, Keycloak login, a local model) need nothing. Every change is a git commit that ArgoCD syncs, so the repo is the whole state of the platform: services, projects, secrets wiring, alerts. Drive it from the CLI or the web UI.
 
+![The services page of a fresh sandbox: each app with its health, project and environment](docs/images/services.png)
+
 ```mermaid
 flowchart LR
   dev["yon add / yon new / UI"] -->|build + push image| reg["registry"]
