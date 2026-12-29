@@ -30,7 +30,7 @@ commands:
       }
       # ponytail: no admin deploy here since the demo app went; add one back with the next real app.
       APP='{"repo":"https://github.com/Jabril-Mahamud/yon","name":"authz-check"}'
-      [ "\$(api jabril GET /api/services)" = 200 ] || { echo "services:"; cat /tmp/body; exit 1; }
+      [ "\$(api owner GET /api/services)" = 200 ] || { echo "services:"; cat /tmp/body; exit 1; }
       [ "\$(api alice POST /api/deploys -d "\$APP")" = 403 ] || { echo "alice deploy:"; cat /tmp/body; exit 1; }
       [ "\$(api alice POST /api/deploys -H 'X-Forwarded-Groups: yon-admins' -d "\$APP")" = 403 ] || { echo "alice forged groups:"; cat /tmp/body; exit 1; }
       SH

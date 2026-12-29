@@ -19,7 +19,7 @@ commands:
         curl -sf --cacert "$CA" -H "Authorization: Bearer $(token "$1")" \
           https://argocd.yon.localhost/api/v1/account/can-i/applications/sync/default%2Fcert-manager
       }
-      cani jabril | grep -q '"value":"yes"'
+      cani owner | grep -q '"value":"yes"'
       cani alice | grep -q '"value":"no"'
       # No default role: alice's groups own no AppProject on Kind, so she sees no apps
       ! curl -sf --cacert "$CA" -H "Authorization: Bearer $(token alice)" https://argocd.yon.localhost/api/v1/applications | grep -q '"name":"cert-manager"'
@@ -39,6 +39,6 @@ commands:
           python3 -c 'import sys,json; print(json.load(sys.stdin)[0]["role"])'
         rm -f "$JAR"
       }
-      [ "$(role jabril)" = Admin ]
+      [ "$(role owner)" = Admin ]
       # Outside yon-admins: refused, so no session and no org (one org would show every platform)
       [ -z "$(role alice 2>/dev/null)" ]

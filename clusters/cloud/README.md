@@ -52,16 +52,17 @@ You need: a domain whose DNS you control, a Tailscale account (your machine alre
   ```
   On the VM itself: `curl --resolve keycloak.<domain>:443:127.0.0.1 ...`.
 
-## Status (handoff, 2026-12-18)
+## What an app image needs
 
-**Not yet run on a real VM.** The whole bring-up was rehearsed locally (below). Check this list before resuming.
+`yon up --target cloud` runs one business's YON on one VM (`clusters/cloud.yaml`): its domain from `YON_DOMAIN`, its one platform from `YON_PLATFORM` (env, or files of those names in `~/.config/yon`). `yon add` gives a service the host `<name>.<domain>`, with the same `<project>-<svc>` name a k3s service gets under `.home`, over https with a Let's Encrypt certificate. App namespaces enforce Pod Security `restricted`, so the chart gives every container (init containers, sidecars and jobs too) `runAsNonRoot`, uid/gid/fsGroup `65532`, no privilege escalation, no capabilities and the `RuntimeDefault` seccomp profile. A service's own `securityContext` (`service.pod` or a container's) wins, but must stay within `restricted`. What that means for an image:
 
-**Merged:**
-- first round: #292 profile, #293 Let's Encrypt, #296 realm with TOTP, #297 hardening, #295 backups ([cloud-backups](../../docs/agents/cloud-backups.md)), #298 restricted securityContext, #299 yon-ui built on the cluster, #300 kubectl OIDC, #301 cloud hosts in `yon add`, #302 Keycloak admin on the tailnet only, #290/#291/#294 versioned charts and the [business repo template](../../docs/business-template/README.md);
-- #307 provider-neutral user data (`cloud-init.yaml`), kubeconfig fetched over Tailscale SSH, multi-arch YON image;
-- #308 Tailscale IPv6 on the Keycloak admin allowlist; `yon project create` kubeconfigs on the cloud issuer;
-- #309 realm sync on cloud overwrites clients and adds missing users and groups;
-- #310 `yon-backup-s3` from `$YON_HOME/backup-s3/` (backups optional, with a warning); a business repo's `argocd/` synced by an Application; template ApplicationSets hardened and renamed apart from the cloud root's; the kcadm login rides out a yon-pg restart.
+- It must work as an arbitrary non-root uid: its files readable by any user, and anything it writes outside `/tmp` goes on a volume (fsGroup 65532 makes it writable). The `yon new` starter's images (numeric `USER`, root-owned read-only app files) already do.
+- Railpack-built images (no Dockerfile) set no `USER` and run as root elsewhere; on cloud they run as 65532, which works while the app only reads its own files under `/app`.
+- Root filesystems stay writable (no `readOnlyRootFilesystem`), and an app that needs root, a capability or a host path is refused.
+
+## Status (2026-12-18)
+
+**Not yet run on a real VM, and not ready for the internet:** the registry and buildkitd accept unauthenticated connections from any pod, and ingress-nginx is archived upstream. The bring-up was rehearsed locally:
 
 **Rehearsed** (2026-12-18, `rancher/k3s` v1.37.4 in Docker at 4 CPUs and 10 GB, the stable channel a VM gets; domain `172.29.0.10.nip.io`, issuer `letsencrypt-staging`; no Tailscale):
 - `yon up --target cloud` wrote the user data. It passes `cloud-init schema`. k3s ran with its `config.yaml` and `registries.yaml`, then `yon up` fetched the kubeconfig as context `cloud` (through an `ssh` stand-in) and ran to the end;
@@ -93,4 +94,4 @@ The platform used about 7 GB of RAM.
 - The template's ApplicationSets don't set `restrictEgress` (no `frontDoor` for this cluster's ingress), unlike the cloud root's.
 - On the first `yon up`, the ExternalSecret for yon-ui backs off (up to ~5 min) before app-clients.sh has made its source secret. It recovers by itself.
 
-**Next:** one Hetzner VM with the steps above, staging issuer first, then `letsencrypt`. Then the first business repo from the template.
+**Next:** close the two gaps above, then one VM with these steps, staging issuer first, then `letsencrypt`.
