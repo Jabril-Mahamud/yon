@@ -1,0 +1,38 @@
+# Claude Code working files
+.claude/gotchas.md
+.claude/session-*
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
+.venv/
+
+# Editor
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+docs/*
+!docs/adr/
+!docs/architecture.md
+!docs/agents/
+!docs/business-template/
+
+# Go
+bin/
+
+# kuttl writes the test kubeconfig to the working directory
+kubeconfig
+
+# yon project create writes a live token here
+*.kubeconfig
+/cmd/yon/internal/ui/dist/
+/web/node_modules/

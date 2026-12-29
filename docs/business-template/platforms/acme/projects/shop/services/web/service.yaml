@@ -1,0 +1,9 @@
+# Normally written by `yon add`. One container on port 8000.
+service:
+  name: web
+  ports:
+    - name: http
+      port: 8000
+  deployment:
+    containers:
+      app: {}

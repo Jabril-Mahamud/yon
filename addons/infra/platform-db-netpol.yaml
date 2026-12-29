@@ -1,0 +1,28 @@
+# The shared Postgres takes connections from projects and the platform only: a
+# pod in any other namespace (a leaked kubectl run, a future unlabelled app)
+# can't even reach the port. Credentials still gate everything that can.
+# A new pod is REJECTed for its first few seconds (kube-router syncs its IP late):
+# Jobs that connect at once must wait with pg_isready first (CLAUDE.md v2 gotcha 23).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-db-clients
+  namespace: platform-db
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # yon-pg itself and yon-pg-backup's dump job
+        - podSelector: {}
+        # Every project with postgres: true
+        - namespaceSelector:
+            matchExpressions: [{ key: yon.dev/project, operator: Exists }]
+        # keycloak: its DB. crossplane-system: provider-sql makes roles and DBs.
+        # cnpg-system: the operator polls each instance. monitoring: the metrics
+        # scrape and a Grafana Postgres datasource.
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [keycloak, crossplane-system, cnpg-system, monitoring]

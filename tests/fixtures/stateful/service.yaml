@@ -1,0 +1,20 @@
+# Homelab-style app: host directories, a device, scratch space.
+service:
+  name: stateful
+  ports:
+    - name: http
+      port: 5000
+  volumes:
+    config: { hostPath: /srv/stateful/config }
+    fuse: { hostPath: /dev/fuse, type: CharDevice }
+    tmp: { emptyDir: { medium: Memory, sizeLimit: 1Gi } }
+  pod:
+    securityContext: { runAsUser: 1000, runAsGroup: 1000, runAsNonRoot: true, supplementalGroups: [44] }
+    terminationGracePeriodSeconds: 120
+    shareProcessNamespace: true
+  deployment:
+    containers:
+      app:
+        volumeMounts:
+          - name: config
+            mountPath: /config

@@ -1,0 +1,53 @@
+{{- $svc := .Values.service }}
+{{- $name := include "yon.name" . }}
+{{- $deploy := dig "deployment" "containers" nil $svc }}
+{{- if not (or $deploy $svc.jobs $svc.external) }}{{ fail "service needs deployment.containers, jobs or external" }}{{ end }}
+{{- if $deploy }}
+{{- $containers := include "yon.containers" (dict "root" . "containers" $deploy "path" "service.deployment.containers" "inheritPorts" true) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "yon.namespace" . }}
+  annotations:
+    # Roll pods when the synced secret or db creds change
+    reloader.stakater.com/auto: "true"
+  labels:
+    {{- include "yon.labels" . | nindent 4 }}
+{{- /* ponytail: any hostPath or PVC counts as RW (project volumes are host dirs); read-only-only volumes if a service ever needs replicas */}}
+{{- $hostPath := false }}
+{{- range $svc.volumes }}{{ if or (hasKey . "hostPath") (hasKey . "persistentVolumeClaim") }}{{ $hostPath = true }}{{ end }}{{ end }}
+{{- $replicas := dig "deployment" "replicas" 1 $svc }}
+{{- if and $hostPath (gt (int $replicas) 1) }}{{ fail "hostPath volumes are single-writer: replicas must be 1" }}{{ end }}
+spec:
+  replicas: {{ $replicas }}
+  {{- if or $hostPath (dig "pod" "hostNetwork" false $svc) }}
+  # A rolling update would run old and new pods on the same host dir at once,
+  # or leave the new hostNetwork pod Pending on ports the old one holds (one node)
+  strategy:
+    type: Recreate
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "yon.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "yon.labels" . | nindent 8 }}
+    spec:
+      {{- with include "yon.pod" . }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      {{- with dig "deployment" "initContainers" nil $svc }}
+      # restartPolicy: Always makes one a native sidecar: up before the
+      # containers, stopped after them. No ports or probes inherited.
+      initContainers:
+        {{- include "yon.containers" (dict "root" $ "containers" . "path" "service.deployment.initContainers" "inheritPorts" false) | nindent 8 }}
+      {{- end }}
+      containers:
+        {{- $containers | nindent 8 }}
+      {{- if $svc.volumes }}
+      volumes:
+        {{- include "yon.volumes" . | nindent 8 }}
+      {{- end }}
+{{- end }}

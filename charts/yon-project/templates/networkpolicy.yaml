@@ -1,0 +1,102 @@
+{{- $name := include "project.name" . }}
+# Policies are additive: deny everything inbound, then allow back what's needed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: {{ $name }}
+  labels:
+    {{- include "project.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Same namespace, the ingress controller (the only way in from outside), and
+# Prometheus scrapes. Another project's pods match none of these.
+# Egress is open unless project.restrictEgress (restrict-egress below).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-platform-and-self
+  namespace: {{ $name }}
+  labels:
+    {{- include "project.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        # Bare podSelector = this namespace only
+        - podSelector: {}
+        {{- range list "ingress-nginx" "monitoring" }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ . }}
+        {{- end }}
+{{- if .Values.project.restrictEgress }}
+---
+# A platform is one business: no traffic to another project's pods, a host port
+# (a model server's 11434) or a private range. Only YON's own services,
+# the front door (*.home, like any client) and public addresses.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restrict-egress
+  namespace: {{ $name }}
+  labels:
+    {{- include "project.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector: {}
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: platform-db }
+      ports:
+        - { port: 5432, protocol: TCP }
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: tempo }
+      ports:
+        - { port: 4317, protocol: TCP }
+        - { port: 4318, protocol: TCP }
+    {{- with .Values.frontDoor }}
+    # Host ufw REDIRECTs 443 to 8443 before policy, which also rewrites the
+    # destination to the pod-side interface's address: hence both ports and IPs
+    - to:
+        {{- range . }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      ports:
+        - { port: 80, protocol: TCP }
+        - { port: 443, protocol: TCP }
+        - { port: 8443, protocol: TCP }
+    {{- with $.Values.project.hostEgressPorts }}
+    # Host ports the project itself serves from a hostNetwork pod, or the API
+    # server (its endpoint is the node): ports on the node's addresses, never a range
+    - to:
+        {{- range $.Values.frontDoor }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+      ports:
+        {{- range . }}
+        - { port: {{ . }}, protocol: TCP }
+        {{- end }}
+    {{- end }}
+    {{- end }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            # Pods, Services, the node, the LAN and the tailnet
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+{{- end }}

@@ -1,0 +1,49 @@
+{{- with .Values.service.external }}
+{{- /*
+service.external.host: something outside the cluster (e.g. a daemon on the
+host) behind <service>.<namespace>.svc, as a DNS alias. ExternalName, not a
+selector-less Service + EndpointSlice: ArgoCD excludes Endpoints and
+EndpointSlices from management by default, so a hand-made slice never syncs.
+*/}}
+{{- if not .host }}{{ fail "service.external needs a host (DNS name)" }}{{ end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "yon.name" $ }}
+  namespace: {{ include "yon.namespace" $ }}
+  labels:
+    {{- include "yon.labels" $ | nindent 4 }}
+spec:
+  type: ExternalName
+  externalName: {{ .host }}
+  {{- with $.Values.service.ports }}
+  # Informational: clients connect to the host on these ports directly
+  ports:
+    {{- range . }}
+    - name: {{ .name }}
+      port: {{ .port }}
+      protocol: TCP
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- if not .Values.service.external }}
+{{- with .Values.service.ports }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "yon.name" $ }}
+  namespace: {{ include "yon.namespace" $ }}
+  labels:
+    {{- include "yon.labels" $ | nindent 4 }}
+spec:
+  selector:
+    {{- include "yon.selector" $ | nindent 4 }}
+  ports:
+    {{- range . }}
+    - name: {{ .name }}
+      port: {{ .port }}
+      targetPort: {{ .targetPort | default .name }}
+      protocol: TCP
+    {{- end }}
+{{- end }}
+{{- end }}

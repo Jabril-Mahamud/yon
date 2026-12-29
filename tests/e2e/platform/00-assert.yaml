@@ -1,0 +1,138 @@
+# Every addon synced and healthy, and the shared Postgres up.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cert-manager
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ingress-nginx
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cloudnative-pg
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: crossplane
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: external-secrets
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: reloader
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tempo
+  namespace: argocd
+status:
+  sync:
+    status: Synced
+  health:
+    status: Healthy
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: yon-pg
+  namespace: platform-db
+status:
+  phase: Cluster in healthy state
+---
+# YonPostgres API: XRD established + claim offered, function running.
+apiVersion: kuttl.dev/v1beta1
+kind: TestAssert
+commands:
+  - command: kubectl wait --for=condition=Established xrd/xyonpostgres.yon.dev --timeout=10s
+  - command: kubectl wait --for=condition=Offered xrd/xyonpostgres.yon.dev --timeout=10s
+  - command: kubectl wait --for=condition=Healthy function/function-patch-and-transform --timeout=10s
+  - command: kubectl get composition yon-postgres-cnpg
+  # Pods reach *.yon.localhost through the ingress (CoreDNS rewrite), over TLS
+  # from the YON CA. curl pins *.localhost to loopback itself (RFC 6761), so
+  # resolve through DNS first, as app runtimes do, and hand curl the address.
+  - script: |
+      set -e
+      kubectl -n yon-ui delete pod dns-probe --ignore-not-found >/dev/null
+      kubectl -n yon-ui get secret yon-ui-tls -o jsonpath='{.data.ca\.crt}' | base64 -d |
+        kubectl -n yon-ui run dns-probe --image=curlimages/curl:8.17.0 --restart=Never --rm -i --quiet --command -- sh -c '
+          cat > /tmp/ca.crt
+          IP=$(nslookup yon.yon.localhost | sed -n "s/^Address: //p" | tail -1)
+          curl -sf --cacert /tmp/ca.crt --resolve "yon.yon.localhost:443:$IP" -o /dev/null https://yon.yon.localhost/'

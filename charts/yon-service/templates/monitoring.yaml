@@ -1,0 +1,44 @@
+{{- with .Values.service.metrics }}
+# kube-prometheus-stack selects monitors by its release label, in any namespace.
+# A PodMonitor, not a ServiceMonitor: it scrapes container ports the Service doesn't expose.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "yon.name" $ }}
+  namespace: {{ include "yon.namespace" $ }}
+  labels:
+    {{- include "yon.labels" $ | nindent 4 }}
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      {{- include "yon.selector" $ | nindent 6 }}
+  podMetricsEndpoints:
+    {{- range .ports }}
+    - { port: {{ . }}, path: /metrics }
+    {{- end }}
+{{- end }}
+{{- with .Values.service.alerts }}
+---
+# Prometheus picks up rules in any namespace (ruleSelectorNilUsesHelmValues:
+# false); Alertmanager sends warning/critical to Discord (k3s:
+# clusters/k3s/addons/alertmanager-discord.yaml). Rules are passed through as
+# written: kube-state-metrics series work without a metrics port.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "yon.name" $ }}
+  namespace: {{ include "yon.namespace" $ }}
+  labels:
+    {{- include "yon.labels" $ | nindent 4 }}
+spec:
+  groups:
+    - name: {{ include "yon.name" $ }}
+      rules:
+        {{- range . }}
+        {{- if not (dig "labels" "severity" "" .) }}
+        {{- fail (printf "service.alerts %s needs labels.severity (Alertmanager routes on it)" (.alert | default "?")) }}
+        {{- end }}
+        - {{ toYaml . | nindent 10 | trim }}
+        {{- end }}
+{{- end }}

@@ -1,0 +1,46 @@
+# Everything else comes from platforms/<platform>/projects/<name>/project.yaml.
+project:
+  # ponytail: sized so two projects plus the platform fit one Kind node. Any key
+  # can be overridden per project in project.yaml; Helm merges maps key by key.
+  quota:
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.memory: 4Gi
+    pods: "20"
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+  # Applied to containers that don't set their own, by the LimitRange at pod
+  # admission: a change reaches new pods only, so restart the Deployments.
+  containerDefaults:
+    defaultRequest: { cpu: 50m, memory: 64Mi }
+    default: { memory: 256Mi }
+  # Host access, enforced by addons/project-guard.yaml. Empty = none.
+  hostPaths: []      # path prefixes a hostPath volume may sit under
+  hostPorts: []      # hostPort numbers pods may bind
+  # Persistent volumes on host dirs: name -> {path, size}. Each renders a PV pre-bound
+  # to the PVC <name> in this namespace; pods mount it as persistentVolumeClaim.
+  volumes: {}
+  privileged: false  # privileged, added caps, Bidirectional mounts, host namespaces.
+                     # true: every pod; a list: only pods whose group or service name is in it
+  # Default-deny egress, except YON's own (DNS, platform-db, Tempo, the front
+  # door) and the public internet. No pod of another project or platform, no
+  # host port, no private range.
+  # shortcut: opt-in while each project's outbound needs get listed; make it
+  # the default once every project restricts.
+  restrictEgress: false
+  # With restrictEgress: node ports this project may call on the front door's
+  # addresses (its own hostNetwork pod's port; 6443 for the API server)
+  hostEgressPorts: []
+# Where pods reach the cluster's hostNetwork ingress (*.home), as CIDRs, for
+# restrictEgress. Per cluster: clusters/k3s/addons/homelab.yaml sets it.
+frontDoor: []
+# Pod Security level enforced on the namespace (restricted on cloud,
+# clusters/cloud/addons/platform.jsonnet). Empty = no label.
+podSecurity: ""
+# Render an ArgoCD AppProject for this project (homelab ApplicationSets set it).
+# The project's service apps then group under it and can only deploy here.
+argoProject: false
+# Repos the AppProject's apps may pull from. A business repo adds its own:
+# its apps take the chart from here and values from there (docs/business-template).
+sourceRepos:
+  - https://github.com/Jabril-Mahamud/yon.git

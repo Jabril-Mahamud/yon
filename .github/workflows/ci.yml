@@ -1,0 +1,52 @@
+name: ci
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 25 # Dockerfile's node
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.0
+      # kubeconform, crossplane CLI and friends, pinned in mise.toml
+      - uses: jdx/mise-action@v3
+      # The tests use the jq-wrapper yq (python), not mikefarah's
+      - run: pip install yq==4.4.5
+
+      - name: web
+        working-directory: web
+        run: npm ci && npm test && npm run build
+
+      - name: go
+        id: go
+        run: |
+          test -z "$(gofmt -l cmd)" || { gofmt -l cmd; exit 1; }
+          go vet ./...
+          go test ./...
+          go run ./cmd/yon validate
+
+      - name: static tests
+        # Report YAML breakage even when go fails, but not after a broken setup
+        if: success() || steps.go.outcome == 'failure'
+        run: |
+          rc=0
+          for t in tests/*.sh; do
+            [ "$t" = tests/e2e.sh ] && continue # live clusters only
+            echo "::group::$t"
+            bash "$t" || { echo "::error::$t failed"; rc=1; }
+            echo "::endgroup::"
+          done
+          exit $rc

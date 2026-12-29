@@ -1,0 +1,70 @@
+{{- $svc := .Values.service }}
+{{- $name := include "yon.name" . }}
+{{- $hosts := dig "endpoints" "internal" "hosts" (list) $svc }}
+{{- if and $hosts $svc.ports }}
+{{- /* tls: false is for LAN names (*.home) no CA the browser trusts can sign */}}
+{{- $tls := dig "endpoints" "internal" "tls" true $svc }}
+{{- /* scripts/app-clients.sh registers https:// redirect URIs, so login would break over http */}}
+{{- if and $svc.auth (not $tls) }}{{ fail "auth: true needs TLS: drop tls: false" }}{{ end }}
+{{- /* basicAuth: a token-gated API for other platforms; the password must not cross plain http */}}
+{{- $basic := dig "endpoints" "internal" "basicAuth" false $svc }}
+{{- if and $basic (not $tls) }}{{ fail "basicAuth needs TLS: drop tls: false" }}{{ end }}
+{{- $timeout := dig "endpoints" "internal" "timeoutSeconds" 0 $svc }}
+{{- $multi := gt (len $svc.ports) 1 }}
+{{- $paths := list }}
+{{- /* Hosts carry the Kind port mapping (:8080) for the browser, but Ingress rejects a host with a port */}}
+{{- $bare := list }}
+{{- range $hosts }}{{ $bare = append $bare (regexReplaceAll ":[0-9]+$" . "") }}{{ end }}
+{{- range $svc.ports }}
+{{- if and $multi (not .path) }}{{ fail (printf "service port %s needs a path: multiple ports are split by path" .name) }}{{ end }}
+{{- $paths = append $paths (dict "path" (.path | default "/") "pathType" "Prefix" "backend" (dict "service" (dict "name" $name "port" (dict "name" .name)))) }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "yon.namespace" . }}
+{{- /* sourceRanges: CIDRs allowed in, the rest get a 403. ingress-nginx is
+hostNetwork, so clients keep their own address: [127.0.0.1/32, ::1/128] on a
+*.yon.localhost host is reachable from the node only (addons/tempo-otlp.yaml) */}}
+  {{- $ranges := dig "endpoints" "internal" "sourceRanges" (list) $svc }}
+  {{- if or $tls $ranges $basic $timeout }}
+  annotations:
+    {{- if $tls }}
+    # cert-manager's ingress-shim makes a Certificate for spec.tls, signed by the
+    # local CA (kind-up.sh). A Let's Encrypt issuer swaps in for the cloud.
+    cert-manager.io/cluster-issuer: {{ .Values.clusterIssuer }}
+    {{- end }}
+    {{- with $ranges }}
+    nginx.ingress.kubernetes.io/whitelist-source-range: {{ join "," . | quote }}
+    {{- end }}
+    {{- if $basic }}
+    # htpasswd lines from <name>-basic-auth (ExternalSecret, externalsecret.yaml)
+    nginx.ingress.kubernetes.io/auth-type: basic
+    nginx.ingress.kubernetes.io/auth-secret: {{ $name }}-basic-auth
+    nginx.ingress.kubernetes.io/auth-realm: {{ $name | quote }}
+    {{- end }}
+    {{- with $timeout }}
+    nginx.ingress.kubernetes.io/proxy-read-timeout: {{ . | quote }}
+    nginx.ingress.kubernetes.io/proxy-send-timeout: {{ . | quote }}
+    {{- end }}
+  {{- end }}
+  labels:
+    {{- include "yon.labels" . | nindent 4 }}
+spec:
+  ingressClassName: nginx
+  {{- if $tls }}
+  # TLS means ingress-nginx redirects http to https.
+  tls:
+    - hosts:
+        {{- toYaml $bare | nindent 8 }}
+      secretName: {{ $name }}-tls
+  {{- end }}
+  rules:
+    {{- range $bare }}
+    - host: {{ . }}
+      http:
+        paths:
+          {{- toYaml $paths | nindent 10 }}
+    {{- end }}
+{{- end }}

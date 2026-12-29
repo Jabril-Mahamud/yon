@@ -1,0 +1,312 @@
+package cmd
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/Jabril-Mahamud/yon/cmd/yon/internal"
+)
+
+var (
+	addSecrets  []string
+	addPostgres bool
+	addAuth     bool
+	addName     string
+	addBuildArg []string
+	addProject  string
+	addPlatform string
+	addDryRun   bool
+)
+
+var addCmd = &cobra.Command{
+	Use:   "add <repo-or-path>",
+	Short: "Build a repo (Dockerfile or auto-detected), push it to the YON registry and deploy it as a service",
+	Long: `Build a repo (Dockerfile or auto-detected), push it to the YON registry and deploy it as a service.
+
+Images are tagged with the source's commit sha. Rerunning on an existing
+service rebuilds, and commits the new tag to main if the source moved, so
+ArgoCD rolls the pods. Pass --secret again to recreate secrets on a fresh cluster.`,
+	Args: cobra.ExactArgs(1),
+	RunE: runAdd,
+}
+
+func init() {
+	addCmd.Flags().StringArrayVar(&addSecrets, "secret", nil, "secret env var the service needs (repeatable); value is prompted")
+	addCmd.Flags().BoolVar(&addPostgres, "postgres", false, "provision a Postgres database for the service")
+	addCmd.Flags().BoolVar(&addAuth, "auth", false, "register a Keycloak OIDC client and inject OIDC_* env")
+	addCmd.Flags().StringVar(&addName, "name", "", "service name (default: from the repo name)")
+	addCmd.Flags().StringArrayVar(&addBuildArg, "build-arg", nil, "docker build arg, [component:]KEY=VALUE (repeatable), e.g. frontend:NEXT_PUBLIC_API_URL=/api")
+	addCmd.Flags().StringVar(&addProject, "project", "", "deploy into this project (default: $YON_PROJECT, then `yon config` project)")
+	addCmd.Flags().StringVar(&addPlatform, "platform", "", "write under platforms/<platform> (k3s; default: the project's platform, else yon)")
+	addCmd.Flags().BoolVar(&addDryRun, "dry-run", false, "print the files YON would write; no build, no secrets, no commit")
+	rootCmd.AddCommand(addCmd)
+}
+
+func runAdd(cmd *cobra.Command, args []string) error {
+	root, err := internal.RepoRoot()
+	if err != nil {
+		return err
+	}
+	src, cleanup, err := source(args[0])
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	svc, err := describe(args[0], src)
+	if err != nil {
+		return err
+	}
+	if svc.Platform, err = internal.ResolvePlatform(root, addPlatform, svc.Project); err != nil {
+		return err
+	}
+	if svc.Project != "" {
+		if _, err := os.Stat(filepath.Join(root, internal.PlatformDir(svc.Platform, "projects", svc.Project))); err != nil {
+			return fmt.Errorf("no project %s in platform %s: `yon project create %s --platform %s` first", svc.Project, svc.Platform, svc.Project, svc.Platform)
+		}
+	}
+	dir := svc.Dir()
+	_, statErr := os.Stat(filepath.Join(root, dir))
+	exists := statErr == nil
+	// New services only: a redeploy doesn't rewrite service.yaml, so a key
+	// found now would never be declared.
+	var optional []string
+	if !exists {
+		optional = detect(&svc, src)
+	}
+	if addDryRun {
+		svc.Secrets = append(svc.Secrets, optional...)
+		return dryRun(svc, dir, exists)
+	}
+	// Unchanged source: no build, no commit. Not with --secret: that rerun restores secrets.
+	if exists && len(addSecrets) == 0 {
+		if done, err := internal.HasImageRefs(filepath.Join(root, dir, "local", "values.yaml"), imageRefs(svc)); err != nil || done {
+			if done {
+				fmt.Printf("service %s already runs %s\n", svc.Name, svc.Tag)
+			}
+			return err
+		}
+	}
+	// Both paths commit: a new service, or a rebuild's new image tag.
+	if err := internal.OnMain(root); err != nil {
+		return err
+	}
+	refs, err := buildWithSecrets(&svc, src, optional)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return redeploy(root, dir, svc, refs)
+	}
+	if _, err := internal.WriteService(root, svc); err != nil {
+		return err
+	}
+	// Before the push, so OIDC_CLIENT_SECRET is there when ESO first syncs.
+	if svc.Auth {
+		if err := internal.AppClients(root, dir); err != nil {
+			return err
+		}
+	}
+	if err := internal.Publish(root, dir, "feat: add "+svc.Name+" service"); err != nil {
+		return err
+	}
+	fmt.Printf("service %s deploying, run `yon status` to check status\n", svc.Name)
+	return nil
+}
+
+// redeploy points an existing service at the images just pushed. Same tag
+// (source unchanged, e.g. rerun after yon up to restore secrets) = no commit.
+func redeploy(root, dir string, svc internal.Service, refs map[string]string) error {
+	changed, err := internal.SetImageRefs(filepath.Join(root, dir, "local", "values.yaml"), refs, legacyPrefix(svc))
+	if err != nil {
+		return err
+	}
+	if !changed {
+		fmt.Printf("service %s already runs %s\n", svc.Name, svc.Tag)
+		return nil
+	}
+	if err := internal.Publish(root, dir, "chore: deploy "+svc.Name+" "+svc.Tag); err != nil {
+		return err
+	}
+	fmt.Printf("service %s rolling out %s, run `yon status` to check status\n", svc.Name, svc.Tag)
+	return nil
+}
+
+// legacyPrefix is what ID adds over the bare name: a project service's images
+// were unprefixed if it was added before the move into the project.
+func legacyPrefix(svc internal.Service) string {
+	if svc.Project == "" {
+		return ""
+	}
+	return svc.Project + "-"
+}
+
+// buildWithSecrets adds the optional keys that got a value to svc.Secrets.
+func buildWithSecrets(svc *internal.Service, src string, optional []string) (map[string]string, error) {
+	// Prompt before the slow build so nobody has to babysit it.
+	values, err := internal.PromptSecrets(svc.Secrets)
+	if err != nil {
+		return nil, err
+	}
+	kept, more, err := internal.PromptOptional(optional)
+	if err != nil {
+		return nil, err
+	}
+	svc.Secrets, values = append(svc.Secrets, kept...), append(values, more...)
+	refs, err := build(*svc, src)
+	if err != nil || len(svc.Secrets) == 0 {
+		return refs, err
+	}
+	return refs, internal.CreateSecret(svc.ID(), svc.Secrets, values)
+}
+
+// detect fills in what the repo says it needs: a database when its compose
+// file runs Postgres, and the .env.example keys not already passed with --secret.
+func detect(svc *internal.Service, src string) []string {
+	if f, ok := internal.ComposeHasPostgres(src); ok && !svc.Postgres {
+		svc.Postgres = true
+		fmt.Printf("%s runs postgres: the service gets a database (DATABASE_URL, PG*)\n", f)
+	}
+	dirs := []string{src}
+	for _, c := range svc.Components {
+		dirs = append(dirs, c.Dir)
+	}
+	var keys []string
+	for _, k := range internal.DetectSecrets(dirs, svc.Postgres, svc.Auth) {
+		if !slices.Contains(svc.Secrets, k) {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) > 0 {
+		fmt.Printf("secrets from .env.example, optional (no value skips): %s\n", strings.Join(keys, " "))
+	}
+	return keys
+}
+
+// source returns a local directory for the repo, cloning remotes.
+func source(arg string) (string, func(), error) {
+	if !internal.IsRemote(arg) {
+		return arg, func() {}, nil
+	}
+	dir, err := internal.Clone(arg)
+	if err != nil {
+		return "", nil, err
+	}
+	return dir, func() { os.RemoveAll(dir) }, nil
+}
+
+// build pushes one image per component, or one for the whole repo, and
+// returns image name -> ref.
+func build(svc internal.Service, src string) (map[string]string, error) {
+	args, err := internal.ParseBuildArgs(addBuildArg)
+	if err != nil {
+		return nil, err
+	}
+	refs := imageRefs(svc)
+	if len(svc.Components) == 0 {
+		return refs, internal.BuildAndPush(refs[svc.ID()], src, args[""])
+	}
+	known := map[string]bool{}
+	var names []string
+	for _, c := range svc.Components {
+		known[c.Name] = true
+		names = append(names, c.Name)
+	}
+	for comp := range args {
+		if !known[comp] {
+			return nil, fmt.Errorf("--build-arg for %q, but the components are %v", comp, names)
+		}
+	}
+	for _, c := range svc.Components {
+		if err := internal.BuildAndPush(refs[svc.ID()+"-"+c.Name], c.Dir, args[c.Name]); err != nil {
+			return nil, err
+		}
+	}
+	return refs, nil
+}
+
+// imageRefs is image name -> ref for what build pushes: one image for the
+// repo, or one per component.
+func imageRefs(svc internal.Service) map[string]string {
+	if len(svc.Components) == 0 {
+		return map[string]string{svc.ID(): internal.ImageRef(svc.ID(), svc.Tag)}
+	}
+	refs := map[string]string{}
+	for _, c := range svc.Components {
+		refs[svc.ID()+"-"+c.Name] = internal.ImageRef(svc.ID()+"-"+c.Name, svc.Tag)
+	}
+	return refs
+}
+
+func describe(arg, src string) (internal.Service, error) {
+	name, err := internal.NameFrom(arg)
+	if addName != "" {
+		name, err = addName, nil
+		if !internal.ValidName(name) {
+			err = fmt.Errorf("%q isn't a valid service name (lowercase letters, digits, dashes)", name)
+		}
+	}
+	if err != nil {
+		return internal.Service{}, err
+	}
+	// Fail before the build.
+	if err := checkAuth(addAuth); err != nil {
+		return internal.Service{}, err
+	}
+	port, err := internal.DetectPort(src)
+	if err != nil {
+		return internal.Service{}, err
+	}
+	// No root Dockerfile: a monorepo (frontend/ + backend/) or a Railpack build.
+	var comps []internal.Component
+	if !internal.HasDockerfile(src) {
+		if comps, err = internal.FindComponents(src); err != nil {
+			return internal.Service{}, err
+		}
+	}
+	for _, k := range addSecrets {
+		if !internal.ValidSecretKey(k) {
+			return internal.Service{}, fmt.Errorf("secret %q isn't a valid env var name", k)
+		}
+	}
+	return internal.Service{Name: name, Port: port, Tag: internal.ImageTag(src), Postgres: addPostgres, Auth: addAuth, Secrets: addSecrets, Components: comps, Project: internal.Project(addProject)}, nil
+}
+
+// dryRun writes the service into a scratch dir and prints it: what yon add
+// would commit, minus the image tag a real build would produce.
+func dryRun(svc internal.Service, dir string, exists bool) error {
+	if exists {
+		fmt.Printf("%s exists: yon add would rebuild and point local/values.yaml at tag %s\n", dir, svc.Tag)
+		return nil
+	}
+	tmp, err := os.MkdirTemp("", "yon-dry-run-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	if _, err := internal.WriteService(tmp, svc); err != nil {
+		return err
+	}
+	return filepath.WalkDir(tmp, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		body, err := os.ReadFile(p)
+		rel, _ := filepath.Rel(tmp, p)
+		fmt.Printf("--- %s\n%s\n", rel, body)
+		return err
+	})
+}
+
+// checkAuth: the chart refuses auth on k3s's plain-http *.home hosts.
+func checkAuth(auth bool) error {
+	if auth && internal.Target() == "k3s" {
+		return fmt.Errorf("--auth needs TLS, and k3s services are plain http on <name>.home")
+	}
+	return nil
+}

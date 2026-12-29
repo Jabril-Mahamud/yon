@@ -1,0 +1,25 @@
+# Jobs only: scheduled runs, no long-lived container, no ports.
+service:
+  name: jobs
+  secrets:
+    - ARR_API_KEY
+  pod:
+    securityContext: { runAsUser: 1000, runAsGroup: 1000 }
+  volumes:
+    stack: { hostPath: /srv/stack }
+  jobs:
+    sync:
+      schedule: "0 3 * * *"
+      timeZone: Europe/London
+      timeoutSeconds: 1800
+      suspend: true
+      containers:
+        sync:
+          command: [sync]
+          volumeMounts:
+            - name: stack
+              mountPath: /config
+    nightly:
+      schedule: "0 4 * * *"
+      containers:
+        run: {}

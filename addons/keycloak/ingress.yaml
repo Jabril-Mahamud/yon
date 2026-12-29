@@ -1,0 +1,28 @@
+# keycloak.yon.localhost: the whole of Keycloak, admin console included. Alone in
+# its file so k3s's root can exclude it and run its own copy with a source
+# allowlist (clusters/k3s/addons/keycloak.yaml): there ingress-nginx is on the
+# host network, reachable from the LAN. Kind's https is bound to 127.0.0.1
+# (kind.yaml), and its :8080 only 308s to https.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+    cert-manager.io/cluster-issuer: yon-ca
+    # Keycloak's auth cookies and headers outgrow nginx's 4k default buffer (502 on login).
+    nginx.ingress.kubernetes.io/proxy-buffer-size: 128k
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [keycloak.yon.localhost]
+      secretName: keycloak-tls
+  rules:
+    - host: keycloak.yon.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: keycloak, port: { name: http } }

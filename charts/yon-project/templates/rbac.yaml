@@ -1,0 +1,54 @@
+{{- $name := include "project.name" . }}
+# The identity behind the project's scoped kubeconfig.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-deployer
+  namespace: {{ $name }}
+  labels:
+    {{- include "project.labels" . | nindent 4 }}
+---
+# ponytail: the built-in edit ClusterRole, bound per namespace. It already
+# leaves out RBAC and ResourceQuota writes, so a project can't grant itself more
+# or lift its own quota. Write a custom Role if edit turns out too broad.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-deployer
+  namespace: {{ $name }}
+  labels:
+    {{- include "project.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  # Automation (CI, scripts) keeps a ServiceAccount.
+  - kind: ServiceAccount
+    name: {{ $name }}-deployer
+    namespace: {{ $name }}
+  # People: the project's Keycloak group, prefixed by the apiserver's claimMappings.
+  - kind: Group
+    name: oidc:{{ $name }}
+    apiGroup: rbac.authorization.k8s.io
+{{- with .Values.platform }}
+{{- range $group, $role := dict "admin" "admin" "member" "edit" "viewer" "view" }}
+---
+# The platform's Keycloak group <platform>-{{ $group }}: the built-in {{ $role }} role here
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: platform-{{ $group }}
+  namespace: {{ $name }}
+  labels:
+    {{- include "project.labels" $ | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ $role }}
+subjects:
+  - kind: Group
+    name: oidc:{{ $.Values.platform }}-{{ $group }}
+    apiGroup: rbac.authorization.k8s.io
+{{- end }}
+{{- end }}

@@ -1,0 +1,41 @@
+#cloud-config
+# User data for a fresh Ubuntu VM on any provider (x86_64 or arm64). Don't
+# paste this file: `yon up --target cloud` writes it filled in to
+# $YON_HOME/cloud-init.yaml (domain, VM name, Tailscale auth key; never in git).
+# It joins the tailnet, then installs k3s with the registry mirror and the
+# apiserver trusting this domain's Keycloak for kubectl logins (the same
+# claims and oidc: prefixes as kind-up's Step 3 for Kind and k3s).
+write_files:
+  # Host containerd pulls localhost:5001/<image> (every values.yaml ref) from
+  # yon-registry's fixed ClusterIP (clusters/cloud/addons/registry.yaml):
+  # kube-proxy routes host traffic to ClusterIPs too.
+  - path: /etc/rancher/k3s/registries.yaml
+    content: |
+      mirrors:
+        "localhost:5001":
+          endpoint:
+            - "http://10.43.200.1:5000"
+  # k3s reads this itself; the bootstrap adds the Tailscale IP as a TLS SAN.
+  # No traefik or servicelb: ingress-nginx runs on the host network.
+  - path: /etc/rancher/k3s/config.yaml
+    content: |
+      disable: [traefik, servicelb]
+      kube-apiserver-arg:
+        - "oidc-issuer-url=https://keycloak.@YON_DOMAIN@/realms/yon"
+        - "oidc-client-id=kubernetes"
+        - "oidc-username-claim=email"
+        - "oidc-username-prefix=oidc:"
+        - "oidc-groups-claim=groups"
+        - "oidc-groups-prefix=oidc:"
+  - path: /root/yon-bootstrap.sh
+    permissions: "0700"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      curl -fsSL https://tailscale.com/install.sh | sh
+      # Kube and SSH go over the tailnet only: the provider firewall opens 80 and 443
+      tailscale up --ssh --hostname=@YON_VM@ --auth-key=@TS_AUTHKEY@
+      echo "tls-san: [$(tailscale ip -4)]" >> /etc/rancher/k3s/config.yaml
+      curl -sfL https://get.k3s.io | sh -
+runcmd:
+  - [bash, /root/yon-bootstrap.sh]

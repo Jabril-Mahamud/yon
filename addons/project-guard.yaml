@@ -1,0 +1,138 @@
+# Keeps pods off the host unless their namespace grants it. The grants are the
+# namespace's label/annotations, which only ArgoCD writes: charts/yon-project
+# for project namespaces (yon.dev/project), charts/yon-service for a platform
+# service's own namespace (yon.dev/guarded). One binding per label: a
+# namespaceSelector can't OR two keys. Checked at pod admission, so a denial
+# shows as a Progressing app with the reason in the ReplicaSet's events.
+# Addon namespaces (neither label) are out of scope.
+# Needs k8s >= 1.30 (ValidatingAdmissionPolicy v1).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: yon-project-guard
+  annotations:
+    # Before projects (wave 7): their pods must never land unguarded.
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  # A policy that fails to evaluate blocks the pod instead of waving it through.
+  failurePolicy: Fail
+  # No namespaceSelector here: the bindings scope it.
+  matchConstraints:
+    resourceRules:
+      # pods/ephemeralcontainers: `kubectl debug` adds containers via UPDATE on
+      # the subresource, which a plain `pods` rule doesn't see.
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: labels
+      expression: "has(namespaceObject.metadata.labels) ? namespaceObject.metadata.labels : {}"
+    - name: annotations
+      expression: "has(namespaceObject.metadata.annotations) ? namespaceObject.metadata.annotations : {}"
+    - name: podLabels
+      expression: "has(object.metadata.labels) ? object.metadata.labels : {}"
+    # project.privileged as a list (charts/yon-project): the grant covers only pods
+    # whose yon.dev/group or service name is listed.
+    # ponytail: pod labels are set by whoever creates the pod, so this scopes
+    # git changes (ArgoCD), not a project member with RBAC to create pods.
+    - name: privilegedFor
+      expression: >-
+        'yon.dev/privileged-for' in variables.annotations
+        ? variables.annotations['yon.dev/privileged-for'].split(',').filter(n, n != '')
+        : []
+    - name: privileged
+      expression: >-
+        ('yon.dev/privileged' in variables.labels && variables.labels['yon.dev/privileged'] == 'true') ||
+        variables.privilegedFor.exists(n,
+          ('yon.dev/group' in variables.podLabels && variables.podLabels['yon.dev/group'] == n) ||
+          ('app.kubernetes.io/name' in variables.podLabels && variables.podLabels['app.kubernetes.io/name'] == n))
+    # Only absolute entries: "".split(',') is [""], and an empty prefix plus
+    # the boundary "/" would grant the whole filesystem.
+    - name: hostPaths
+      expression: >-
+        'yon.dev/host-paths' in variables.annotations
+        ? variables.annotations['yon.dev/host-paths'].split(',').filter(p, p.startsWith('/'))
+        : []
+    - name: hostPorts
+      expression: >-
+        'yon.dev/host-ports' in variables.annotations
+        ? variables.annotations['yon.dev/host-ports'].split(',')
+        : []
+    - name: containers
+      expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+    # EphemeralContainer is its own type, so it can't join the list above; its
+    # securityContext is the same type and can.
+    - name: securityContexts
+      expression: >-
+        variables.containers.filter(c, has(c.securityContext)).map(c, c.securityContext)
+        + (has(object.spec.ephemeralContainers)
+          ? object.spec.ephemeralContainers.filter(c, has(c.securityContext)).map(c, c.securityContext)
+          : [])
+  validations:
+    - expression: >-
+        variables.privileged || !(
+          (has(object.spec.hostNetwork) && object.spec.hostNetwork) ||
+          (has(object.spec.hostPID) && object.spec.hostPID) ||
+          (has(object.spec.hostIPC) && object.spec.hostIPC))
+      message: "hostNetwork/hostPID/hostIPC need project.privileged"
+      reason: Forbidden
+    - expression: >-
+        variables.privileged || variables.securityContexts.all(s,
+          !(has(s.privileged) && s.privileged) &&
+          !(has(s.capabilities) && has(s.capabilities.add) && size(s.capabilities.add) > 0))
+      message: "privileged containers and added capabilities need project.privileged"
+      reason: Forbidden
+    # Bidirectional propagates the container's mounts back onto the host.
+    - expression: >-
+        variables.privileged || variables.containers.all(c, !has(c.volumeMounts) ||
+          c.volumeMounts.all(m, !has(m.mountPropagation) || m.mountPropagation != 'Bidirectional'))
+      message: "mountPropagation Bidirectional needs project.privileged"
+      reason: Forbidden
+    # Prefix match on a path boundary: /tmp grants /tmp and /tmp/x, not
+    # /tmpfoo. ".." is refused outright rather than normalised.
+    # ponytail: string checks only. A symlink under a granted prefix still
+    # reaches wherever it points; grant prefixes the project can't write symlinks into.
+    - expression: >-
+        !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath) || (
+          !v.hostPath.path.contains('..') &&
+          variables.hostPaths.exists(p, v.hostPath.path == p ||
+            v.hostPath.path.startsWith(p.endsWith('/') ? p : p + '/'))))
+      messageExpression: >-
+        'hostPath outside project.hostPaths (' + variables.hostPaths.join(',') + ')'
+      reason: Forbidden
+    # hostPort 0 means "not set".
+    - expression: >-
+        variables.containers.all(c, !has(c.ports) || c.ports.all(p,
+          !has(p.hostPort) || p.hostPort == 0 || string(p.hostPort) in variables.hostPorts))
+      messageExpression: >-
+        'hostPort not in project.hostPorts (' + variables.hostPorts.join(',') + ')'
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: yon-project-guard
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  policyName: yon-project-guard
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - { key: yon.dev/project, operator: Exists }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: yon-platform-guard
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  policyName: yon-project-guard
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - { key: yon.dev/guarded, operator: Exists }

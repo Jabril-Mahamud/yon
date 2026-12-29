@@ -1,0 +1,28 @@
+{{- $ports := list }}
+{{- range (dig "deployment" "containers" dict .Values.service) }}
+{{- range (. | default dict).ports }}
+{{- if .hostPort }}{{ $ports = append $ports .containerPort }}{{ end }}
+{{- end }}
+{{- end }}
+{{- with $ports }}
+# A hostPort is DNAT'd without SNAT: LAN, tailnet and other namespaces' pods
+# keep their source IP, and the project's default-deny REJECTs them (only the
+# node itself got through). The policy matches the pod port, not the host one.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "yon.name" $ }}-host-ports
+  namespace: {{ include "yon.namespace" $ }}
+  labels:
+    {{- include "yon.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "yon.selector" $ | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        {{- range . }}
+        - { port: {{ . }}, protocol: TCP }
+        {{- end }}
+{{- end }}

@@ -1,0 +1,185 @@
+# The yon realm. Seeds an empty Keycloak DB on start (--import-realm skips an
+# existing realm), and every yon up overwrites its users, groups and clients
+# over the live realm (app-clients.sh), so this file stays the source of truth.
+# Something deleted here stays in Keycloak until removed by hand.
+# Groups map to platform roles: yon-admins = cluster-admin / ArgoCD admin /
+# Grafana Admin, team-* = their project namespace, <platform>-{admin,member,viewer}
+# = that platform's apps and namespaces (charts/yon-project appproject, rbac).
+# ${VAR} placeholders come from kind-up's keycloak.env (keycloak-secrets on
+# import, the file itself on yon up), so no credential is in git.
+# User ids are fixed: yon up re-creates each user, and a new id means a new
+# `sub`, which breaks Grafana's link to existing users.
+# ponytail: directAccessGrants (password grant) on every client and the
+# alice/bob fixtures, for the Kind kuttl suites. app-clients.sh strips both on k3s.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+data:
+  yon-realm.json: |
+    {
+      "realm": "yon",
+      "enabled": true,
+      "groups": [
+        {
+          "name": "yon-admins"
+        },
+        {
+          "name": "team-alpha"
+        },
+        {
+          "name": "team-beta"
+        },
+        {
+          "name": "yon-admin"
+        },
+        {
+          "name": "yon-member"
+        },
+        {
+          "name": "yon-viewer"
+        }
+      ],
+      "users": [
+        {
+          "id": "8f4c87bb-f58d-5ba9-a8dd-8b2195cd112d",
+          "username": "jabril",
+          "enabled": true,
+          "email": "jabril@yon.localhost",
+          "emailVerified": true,
+          "firstName": "Jabril",
+          "lastName": "YON",
+          "credentials": [
+            {
+              "type": "password",
+              "value": "${YON_USER_PASSWORD}",
+              "temporary": false
+            }
+          ],
+          "groups": [
+            "/yon-admins"
+          ]
+        },
+        {
+          "id": "49301b67-b9ea-5b10-b264-1e645ba9fed7",
+          "username": "alice",
+          "enabled": true,
+          "email": "alice@yon.localhost",
+          "emailVerified": true,
+          "firstName": "Alice",
+          "lastName": "YON",
+          "credentials": [
+            {
+              "type": "password",
+              "value": "${YON_USER_PASSWORD}",
+              "temporary": false
+            }
+          ],
+          "groups": [
+            "/team-alpha"
+          ]
+        },
+        {
+          "id": "41426c21-a072-592b-be02-9cfa2e744f3a",
+          "username": "bob",
+          "enabled": true,
+          "email": "bob@yon.localhost",
+          "emailVerified": true,
+          "firstName": "Bob",
+          "lastName": "YON",
+          "credentials": [
+            {
+              "type": "password",
+              "value": "${YON_USER_PASSWORD}",
+              "temporary": false
+            }
+          ],
+          "groups": [
+            "/team-beta"
+          ]
+        }
+      ],
+      "clients": [
+        {
+          "clientId": "kubernetes",
+          "publicClient": true,
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": true,
+          "redirectUris": [
+            "http://localhost:8000/*",
+            "http://localhost:18000/*"
+          ],
+          "protocolMappers": [
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "config": {
+                "claim.name": "groups",
+                "full.path": "false",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "clientId": "argocd",
+          "publicClient": false,
+          "secret": "${ARGOCD_CLIENT_SECRET}",
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": true,
+          "redirectUris": [
+            "https://argocd.yon.localhost/auth/callback"
+          ],
+          "webOrigins": [
+            "https://argocd.yon.localhost"
+          ],
+          "protocolMappers": [
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "config": {
+                "claim.name": "groups",
+                "full.path": "false",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        },
+        {
+          "clientId": "grafana",
+          "publicClient": false,
+          "secret": "${GRAFANA_CLIENT_SECRET}",
+          "standardFlowEnabled": true,
+          "directAccessGrantsEnabled": true,
+          "redirectUris": [
+            "https://grafana.yon.localhost/login/generic_oauth"
+          ],
+          "webOrigins": [
+            "https://grafana.yon.localhost"
+          ],
+          "protocolMappers": [
+            {
+              "name": "groups",
+              "protocol": "openid-connect",
+              "protocolMapper": "oidc-group-membership-mapper",
+              "config": {
+                "claim.name": "groups",
+                "full.path": "false",
+                "id.token.claim": "true",
+                "access.token.claim": "true",
+                "userinfo.token.claim": "true"
+              }
+            }
+          ]
+        }
+      ]
+    }

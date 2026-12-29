@@ -1,0 +1,35 @@
+# The YON UI: charts/yon-service renders it like
+# any service, plus its RBAC. Runs in its own yon-ui namespace (the chart's
+# default). A k3s install's root skips this file for its own copy with its hosts.
+# Wave 7: after Keycloak (4) and the secret store, like the services AppSet.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: yon-ui
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/Jabril-Mahamud/yon.git
+      targetRevision: main
+      path: charts/yon-service
+      helm:
+        valueFiles:
+          - ../../addons/yon-system/yon-ui/service.yaml
+          - ../../addons/yon-system/yon-ui/local/values.yaml
+    - repoURL: https://github.com/Jabril-Mahamud/yon.git
+      targetRevision: main
+      path: addons/yon-system/yon-ui/rbac
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: yon-ui
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff: { duration: 30s, factor: 2, maxDuration: 5m }

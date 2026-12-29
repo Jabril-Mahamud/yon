@@ -1,0 +1,11 @@
+service:
+  endpoints:
+    internal:
+      hosts:
+        - stateful.home
+      tls: false
+  deployment:
+    containers:
+      app:
+        image:
+          ref: yon-stateful:local

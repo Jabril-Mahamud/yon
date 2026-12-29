@@ -1,0 +1,39 @@
+# ArgoCD bootstrap values, applied by kind-up.sh on every run (helm upgrade).
+# oidc.config is rendered there too: it embeds this machine's YON CA.
+configs:
+  params:
+    # TLS ends at the ingress, like every other yon.localhost app.
+    server.insecure: true
+  cm:
+    url: https://argocd.yon.localhost
+    # A failed run left the CronJob, and its app, Degraded until the next
+    # success (~24h for daily jobs), on top of Prometheus's KubeJobFailed.
+    resource.customizations.health.batch_CronJob: |
+      hs = {}
+      hs.status = "Healthy"
+      hs.message = "Job results are alerted by Prometheus (KubeJobFailed)"
+      return hs
+  rbac:
+    # Groups from the IdP map to roles.
+    # No default role: a login sees only what its groups grant, yon-admins
+    # everything, <platform>-* their platform's AppProject (charts/yon-project).
+    policy.default: ""
+    policy.csv: |
+      g, yon-admins, role:admin
+    scopes: "[groups]"
+server:
+  ingress:
+    enabled: true
+    ingressClassName: nginx
+    hostname: argocd.yon.localhost
+    tls: true
+    annotations:
+      cert-manager.io/cluster-issuer: yon-ca
+repoServer:
+  # Default 1s timeout x 3 tripped on a busy HDD: 63 restarts on 2026-11-10,
+  # and with repo-server down nothing syncs, deploys included.
+  livenessProbe:
+    timeoutSeconds: 10
+    failureThreshold: 30
+  readinessProbe:
+    timeoutSeconds: 10

@@ -1,0 +1,62 @@
+# One Application per platforms/sandbox/projects/<project>/services/<svc>/,
+# rendered through the same charts/yon-service as platform services but into
+# the project's namespace, so its RBAC, quota and network policies apply.
+# Wave 8: after the projects ApplicationSet (7) creates the namespaces.
+# platforms/<p>/projects/<project>/services/<svc>: the project is segment 3.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: project-services
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "8"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  # Orphan, never cascade: a deleted app would take its YonPostgres DB with it
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  generators:
+    - git:
+        repoURL: https://github.com/Jabril-Mahamud/yon.git
+        revision: main
+        directories:
+          - path: platforms/sandbox/projects/*/services/*
+  template:
+    metadata:
+      # Application names are global; two projects may both have a "web"
+      name: "{{index .path.segments 3}}-{{.path.basename}}"
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/Jabril-Mahamud/yon.git
+        targetRevision: main
+        path: charts/yon-service
+        helm:
+          parameters:
+            - name: namespace
+              value: "{{index .path.segments 3}}"
+          valueFiles:
+            - ../../{{.path.path}}/service.yaml
+            - ../../{{.path.path}}/local/values.yaml
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{index .path.segments 3}}"
+      # Replicas a person or script sets with `kubectl patch deployment ... --field-manager=yon-scale`
+      # (something scaling a service 0/1) stay: selfHeal would undo a plain scale, and
+      # RespectIgnoreDifferences keeps the next sync from resetting them to git's value.
+      # Never through /scale (`kubectl scale`, --subresource=scale): Scale's replicas is
+      # omitempty, so scaling to 0 drops yon-scale's ownership and ArgoCD resets the next 1.
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          managedFieldsManagers: [yon-scale]
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions:
+          - ServerSideApply=true
+          - SkipDryRunOnMissingResource=true
+          - RespectIgnoreDifferences=true
+        retry:
+          limit: 10
+          backoff: { duration: 30s, factor: 2, maxDuration: 5m }

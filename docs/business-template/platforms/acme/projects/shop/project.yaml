@@ -1,0 +1,4 @@
+# What `yon project create shop --platform acme` writes. Overrides (quota,
+# restrictEgress, ...) per charts/yon-project/values.yaml.
+project:
+  name: shop

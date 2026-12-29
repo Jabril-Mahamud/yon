@@ -1,0 +1,19 @@
+service:
+  endpoints:
+    internal:
+      hosts:
+        - demo.yon.localhost:8080
+  deployment:
+    containers:
+      backend:
+        image:
+          ref: localhost:5001/demo-backend:2cb2a8b
+      frontend:
+        image:
+          ref: localhost:5001/demo-frontend:2cb2a8b
+  jobs:
+    ping:
+      containers:
+        curl:
+          image:
+            ref: curlimages/curl:8.17.0

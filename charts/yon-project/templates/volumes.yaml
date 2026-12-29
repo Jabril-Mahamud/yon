@@ -1,0 +1,42 @@
+{{- $name := include "project.name" . }}
+{{- /* A static PV per volume on the host dir git names, pre-bound by claimRef to the
+project's PVC of the same name: git grants the dir (tenants can't make PVs), no
+data moves, and no other namespace can bind it. */}}
+{{- range $vol, $v := .Values.project.volumes }}
+{{- if or (not (hasPrefix "/" $v.path)) (contains ".." $v.path) }}{{ fail (printf "project.volumes.%s.path must be absolute, without ..: %s" $vol $v.path) }}{{ end }}
+{{- $size := $v.size | default "1Gi" }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ $name }}-{{ $vol }}
+  annotations:
+    # The dir holds the data: never pruned, never deleted with the app
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    {{- include "project.labels" $ | nindent 4 }}
+spec:
+  # shortcut: hostPath PVs enforce no size and pin to this node; one-node k3s only
+  capacity: { storage: {{ $size }} }
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  # "" so the default class (local-path) never provisions a fresh empty volume instead
+  storageClassName: ""
+  claimRef: { namespace: {{ $name }}, name: {{ $vol }} }
+  hostPath: { path: {{ $v.path }}, type: Directory }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $vol }}
+  namespace: {{ $name }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    {{- include "project.labels" $ | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: ""
+  volumeName: {{ $name }}-{{ $vol }}
+  resources: { requests: { storage: {{ $size }} } }
+{{- end }}

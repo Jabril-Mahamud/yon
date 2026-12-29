@@ -1,0 +1,39 @@
+# Deploy Jobs run as yon-deployer. Their real power is the git push token
+# (yon-git-push); in-cluster they only write service secrets, which is what
+# `yon add --secret` / `yon secret` do. Keep it that narrow: tests/yon-system.sh.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: yon-deployer
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: yon-deployer
+  namespace: yon-secrets
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    # patch: CreateSecret applies server-side, which is a PATCH even for a new Secret
+    verbs: [create, delete, get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: yon-deployer
+  namespace: yon-secrets
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: yon-deployer
+subjects:
+  - kind: ServiceAccount
+    name: yon-deployer
+    namespace: yon-system

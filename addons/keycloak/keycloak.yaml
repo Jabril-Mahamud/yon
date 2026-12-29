@@ -1,0 +1,102 @@
+# OIDC provider for the platform: kubectl (apiserver), ArgoCD and Grafana trust
+# https://keycloak.yon.localhost/realms/yon. That URL must resolve to the
+# ingress for browser, pods and apiserver alike (kind-up.sh step 9).
+# On k3s the same realm is also https://keycloak.home/realms/yon
+# (clusters/k3s/addons/keycloak-home.yaml): phones and LAN devices can't resolve
+# *.localhost, so oauth2-proxies they log in through (yon.home) use it.
+# State lives in Postgres (a YonPostgres claim on yon-pg): realm, app
+# clients and sessions survive a restart. --import-realm only seeds an empty DB;
+# yon up (app-clients.sh) re-applies realm.yaml over it.
+# ponytail: one replica, local caches. More replicas want KC_CACHE=ispn.
+apiVersion: yon.dev/v1alpha1
+kind: YonPostgres
+metadata:
+  name: keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  databaseName: keycloak
+  # endpoint/port/username/password
+  writeConnectionSecretToRef:
+    name: keycloak-db
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: keycloak }
+  template:
+    metadata:
+      labels: { app: keycloak }
+    spec:
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.1
+          args: ["start", "--import-realm"]
+          envFrom:
+            - secretRef: { name: keycloak-secrets }
+          env:
+            # No fixed hostname: URLs and `iss` follow the host the request came in
+            # on, so keycloak.yon.localhost and keycloak.home are two issuers of one
+            # realm. Each client sticks to one (verifiers check `iss`). Safe behind
+            # ingress-nginx: it routes only its Ingress hosts and overwrites
+            # X-Forwarded-Host (no use-forwarded-headers).
+            - { name: KC_HOSTNAME_STRICT, value: "false" }
+            # TLS ends at the ingress; trust its X-Forwarded-* headers.
+            - { name: KC_PROXY_HEADERS, value: xforwarded }
+            - { name: KC_HTTP_ENABLED, value: "true" }
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+            # start-dev's default; prod's ispn would cluster over JGroups for one pod.
+            - { name: KC_CACHE, value: local }
+            - { name: KC_DB, value: postgres }
+            - { name: KC_DB_URL_DATABASE, value: keycloak }
+            - name: KC_DB_URL_HOST
+              valueFrom: { secretKeyRef: { name: keycloak-db, key: endpoint } }
+            - name: KC_DB_URL_PORT
+              valueFrom: { secretKeyRef: { name: keycloak-db, key: port } }
+            - name: KC_DB_USERNAME
+              valueFrom: { secretKeyRef: { name: keycloak-db, key: username } }
+            - name: KC_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: keycloak-db, key: password } }
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin }
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: keycloak-secrets, key: KEYCLOAK_ADMIN_PASSWORD } }
+          ports:
+            - { name: http, containerPort: 8080 }
+            - { name: management, containerPort: 9000 }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: management }
+          # JVM start plus the first realm import takes a while on Kind. On the homelab
+          # HDD a cold k3s start runs Quarkus' config rebuild past 5 min, and
+          # each kill restarts it from scratch: 15 min before giving up.
+          startupProbe:
+            httpGet: { path: /health/started, port: management }
+            failureThreshold: 180
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          volumeMounts:
+            - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  selector: { app: keycloak }
+  ports:
+    - { name: http, port: 80, targetPort: http }

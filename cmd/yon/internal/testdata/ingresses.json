@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "name": "argocd-server",
+        "namespace": "argocd"
+      },
+      "spec": {
+        "tls": [
+          {
+            "hosts": [
+              "argocd.yon.localhost"
+            ],
+            "secretName": "argocd-server-tls"
+          }
+        ],
+        "rules": [
+          {
+            "host": "argocd.yon.localhost"
+          }
+        ]
+      }
+    },
+    {
+      "metadata": {
+        "name": "jellyfin",
+        "namespace": "media"
+      },
+      "spec": {
+        "tls": null,
+        "rules": [
+          {
+            "host": "jellyfin.home"
+          }
+        ]
+      }
+    }
+  ]
+}

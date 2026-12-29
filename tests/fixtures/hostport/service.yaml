@@ -1,0 +1,13 @@
+# A pod-network service whose clients arrive on a node port.
+service:
+  name: hostport
+  ports:
+    - name: http
+      port: 9000
+  deployment:
+    containers:
+      app:
+        ports:
+          - name: http
+            containerPort: 9000
+            hostPort: 9925

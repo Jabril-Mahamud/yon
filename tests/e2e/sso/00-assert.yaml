@@ -1,0 +1,44 @@
+# ArgoCD and Grafana SSO through Keycloak: roles come from the groups claim.
+# yon-admins = ArgoCD admin / Grafana Admin; everyone else sees only their platform's apps and no Grafana.
+apiVersion: kuttl.dev/v1beta1
+kind: TestAssert
+commands:
+  # ArgoCD accepts its IdP's id_tokens as bearer tokens.
+  - script: |
+      set -e
+      CA="${YON_HOME:-$HOME/.config/yon}/ca/ca.crt"
+      ISSUER=https://keycloak.yon.localhost/realms/yon
+      PW=$(kubectl -n keycloak get secret keycloak-secrets -o jsonpath='{.data.YON_USER_PASSWORD}' | base64 -d)
+      SECRET=$(kubectl -n argocd get secret argocd-oidc -o jsonpath='{.data.clientSecret}' | base64 -d)
+      token() {
+        curl -sf --cacert "$CA" "$ISSUER/protocol/openid-connect/token" -d grant_type=password -d client_id=argocd \
+          -d client_secret="$SECRET" -d scope=openid -d username="$1" -d password="$PW" |
+          python3 -c 'import sys,json; print(json.load(sys.stdin)["id_token"])'
+      }
+      cani() { # user -> can they sync an addon app?
+        curl -sf --cacert "$CA" -H "Authorization: Bearer $(token "$1")" \
+          https://argocd.yon.localhost/api/v1/account/can-i/applications/sync/default%2Fcert-manager
+      }
+      cani jabril | grep -q '"value":"yes"'
+      cani alice | grep -q '"value":"no"'
+      # No default role: alice's groups own no AppProject on Kind, so she sees no apps
+      ! curl -sf --cacert "$CA" -H "Authorization: Bearer $(token alice)" https://argocd.yon.localhost/api/v1/applications | grep -q '"name":"cert-manager"'
+  # Grafana: a real browser-style login. Grafana's server-side token exchange
+  # runs in its pod, so this also proves pods reach and trust Keycloak.
+  - script: |
+      set -e
+      CA="${YON_HOME:-$HOME/.config/yon}/ca/ca.crt"
+      PW=$(kubectl -n keycloak get secret keycloak-secrets -o jsonpath='{.data.YON_USER_PASSWORD}' | base64 -d)
+      role() { # user -> Grafana org role after an SSO login
+        JAR=$(mktemp)
+        FORM=$(curl -sfL --cacert "$CA" -c "$JAR" -b "$JAR" https://grafana.yon.localhost/login/generic_oauth |
+          sed -n 's/.*id="kc-form-login"[^>]*action="\([^"]*\)".*/\1/p' | sed 's/&amp;/\&/g')
+        [ -n "$FORM" ]
+        curl -sfL --cacert "$CA" -c "$JAR" -b "$JAR" -o /dev/null -d username="$1" -d password="$PW" "$FORM"
+        curl -sf --cacert "$CA" -b "$JAR" https://grafana.yon.localhost/api/user/orgs |
+          python3 -c 'import sys,json; print(json.load(sys.stdin)[0]["role"])'
+        rm -f "$JAR"
+      }
+      [ "$(role jabril)" = Admin ]
+      # Outside yon-admins: refused, so no session and no org (one org would show every platform)
+      [ -z "$(role alice 2>/dev/null)" ]

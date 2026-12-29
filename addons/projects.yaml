@@ -1,0 +1,48 @@
+# One Application per platforms/sandbox/projects/<name>/, rendered through
+# charts/yon-project: namespace, RBAC, quotas, network policies. No DB
+# dependency, but wave 7 like services so projects land on a fully built platform.
+# Kind runs the sandbox platform only; k3s runs the rest (clusters/k3s/addons/homelab.yaml).
+# Renaming a set deletes its apps: safe only because they carry no
+# resources-finalizer (a deleted app leaves its resources running).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: projects
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  # Orphan, never cascade: a deleted app would take its YonPostgres DB with it
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  generators:
+    - git:
+        repoURL: https://github.com/Jabril-Mahamud/yon.git
+        # yon project create pushes to main
+        revision: main
+        directories:
+          - path: platforms/sandbox/projects/*
+  template:
+    metadata:
+      name: "project-{{.path.basename}}"
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/Jabril-Mahamud/yon.git
+        targetRevision: main
+        path: charts/yon-project
+        helm:
+          parameters:
+            - name: platform
+              value: sandbox
+          valueFiles:
+            - ../../platforms/sandbox/projects/{{.path.basename}}/project.yaml
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{.path.basename}}"
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions:
+          - ServerSideApply=true

@@ -1,0 +1,237 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: "92.3.1"
+    helm:
+      valuesObject:
+        # Routes come from AlertmanagerConfigs labelled yon.dev/alertmanager
+        # (k3s: clusters/k3s/addons/alertmanager-discord.yaml). Without one, the
+        # chart's default config drops everything into its null receiver.
+        alertmanager:
+          enabled: true
+          alertmanagerSpec:
+            alertmanagerConfigSelector:
+              matchLabels: { yon.dev/alertmanager: "true" }
+            # Route on every alert, not just those from the config's namespace.
+            alertmanagerConfigMatcherStrategy: { type: None }
+            # Persist the notification log and silences: without it every
+            # restart re-posts every firing alert to Discord (6 restarts in a
+            # day did exactly that, 2026-11-26).
+            storage:
+              volumeClaimTemplate:
+                spec:
+                  accessModes: [ReadWriteOnce]
+                  resources:
+                    requests: { storage: 1Gi }
+            resources:
+              requests: { cpu: 10m, memory: 32Mi }
+              limits: { memory: 128Mi }
+        # k3s runs these inside its own process: the chart's ServiceMonitors find
+        # no endpoints and fire KubeControllerManagerDown, KubeSchedulerDown and
+        # KubeProxyDown forever. Kind (the sandbox) doesn't need them either.
+        kubeControllerManager: { enabled: false }
+        kubeScheduler: { enabled: false }
+        kubeProxy: { enabled: false }
+        kubeEtcd: { enabled: false }
+        prometheus:
+          prometheusSpec:
+            # Every ServiceMonitor, PodMonitor and rule in the cluster, not only
+            # the chart's own (release=kube-prometheus-stack).
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            # A week on a PVC (local-path: the NVMe on k3s): enough to see what
+            # broke and when. local-path doesn't enforce the claim size, so
+            # retentionSize is the real cap.
+            retention: 7d
+            retentionSize: 3GB
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  accessModes: [ReadWriteOnce]
+                  resources:
+                    requests: { storage: 5Gi }
+            # Strategic-merge patch onto the operator's container: no probe knob
+            # in prometheusSpec. /-/healthy times out when the HDD (k3s data-dir)
+            # starves the node, and the default 30s budget restarted it 14x.
+            # WAL replay is seconds; the operator's startupProbe allows 15 min.
+            containers:
+              - name: prometheus
+                livenessProbe:
+                  timeoutSeconds: 10
+                  failureThreshold: 60
+            resources:
+              requests: { cpu: 100m, memory: 256Mi }
+              # 1Gi left ~57Mi of page cache: it refaulted its TSDB and binary
+              # off the HDD. Only a ceiling, Kind uses far less.
+              limits: { memory: 2Gi }
+        grafana:
+          # Alert rules, contact points and policies from ConfigMaps labelled
+          # grafana_alert in monitoring (k3s: grafana-alert-routing.yaml and each platform's add-ons).
+          sidecar:
+            alerts:
+              enabled: true
+            # A ConfigMap's grafana_folder annotation becomes a subdirectory, and
+            # the provider turns subdirectories into folders (k3s: Homelab).
+            # Unannotated ones (the chart's) stay in General.
+            dashboards:
+              folderAnnotation: grafana_folder
+              provider:
+                foldersFromFilesStructure: true
+          # k3s's ExternalSecret: provisioning files expand ${VAR} from here.
+          # Optional, so Kind (no such secret) still starts.
+          envFromSecrets:
+            # The alert routing's Discord webhook (k3s: grafana-alert-routing.yaml)
+            - name: grafana-alert-routing
+              optional: true
+          # k3s's home dashboard path (homelab-overview-dashboard.yaml). Optional:
+          # Kind has no Homelab dashboards, and a missing home file is a 500.
+          envFromConfigMaps:
+            - name: grafana-homelab-env
+              optional: true
+            # k3s: Keycloak groups to platform orgs (clusters/k3s/addons/grafana-platforms.yaml)
+            - name: grafana-platforms-env
+              optional: true
+          # envFrom is read once at start
+          annotations:
+            secret.reloader.stakater.com/reload: grafana-alert-routing
+            configmap.reloader.stakater.com/reload: grafana-homelab-env,grafana-platforms-env,grafana-platforms
+          resources:
+            requests: { cpu: 50m, memory: 512Mi }
+            # 256Mi OOMKills on startup; 512Mi ran at the limit, refaulting its
+            # own pages off the HDD (k3s data-dir) at ~14MB/s.
+            limits: { memory: 1Gi }
+          additionalDataSources:
+            - name: Loki
+              type: loki
+              # Fixed, so alert rules can name it
+              uid: loki
+              url: http://loki-gateway.loki.svc
+              # Every tenant: the Main org is YON's. A new platform joins here.
+              jsonData:
+                httpHeaderName1: X-Scope-OrgID
+              secureJsonData:
+                httpHeaderValue1: "yon|sandbox"
+            - name: Tempo
+              type: tempo
+              uid: tempo
+              url: http://tempo.tempo.svc:3200
+              # Every tenant, as Loki's.
+              secureJsonData:
+                httpHeaderValue1: "yon|sandbox"
+              jsonData:
+                httpHeaderName1: X-Scope-OrgID
+                # Trace -> the pod's logs around the span, and the service graph.
+                tracesToLogsV2:
+                  datasourceUid: loki
+                  filterByTraceID: true
+                  spanStartTimeShift: -5m
+                  spanEndTimeShift: 5m
+                serviceMap:
+                  datasourceUid: prometheus
+          # SSO through Keycloak; the groups claim picks the role (yon-admins only). The token and
+          # userinfo calls go pod -> keycloak.yon.localhost, which CoreDNS
+          # routes to the ingress (kind-up.sh step 9).
+          grafana.ini:
+            server:
+              root_url: https://grafana.yon.localhost
+            auth.generic_oauth:
+              enabled: true
+              name: Keycloak
+              client_id: grafana
+              client_secret: $__file{/etc/secrets/grafana-oidc/clientSecret}
+              scopes: openid profile email
+              auth_url: https://keycloak.yon.localhost/realms/yon/protocol/openid-connect/auth
+              token_url: https://keycloak.yon.localhost/realms/yon/protocol/openid-connect/token
+              api_url: https://keycloak.yon.localhost/realms/yon/protocol/openid-connect/userinfo
+              tls_client_ca: /etc/secrets/grafana-oidc/ca.crt
+              allow_sign_up: true
+              # The Main org (every platform's data, alerts) is yon-admins' alone. A platform
+              # group's member gets None there and their platform's org by
+              # GF_AUTH_GENERIC_OAUTH_ORG_MAPPING (k3s: grafana-platforms-env). Anyone else gets
+              # '' and strict refuses them: None alone would let them in to an empty Grafana.
+              role_attribute_path: "contains(groups[*], 'yon-admins') && 'Admin' || length(groups[?ends_with(@, '-admin') || ends_with(@, '-member') || ends_with(@, '-viewer')]) > `0` && 'None' || ''"
+              role_attribute_strict: true
+          # k3s: one org per platform, kept by this loop through Grafana's API
+          # (clusters/k3s/addons/grafana-platforms.yaml). Kind has no such ConfigMap,
+          # so it sleeps there.
+          extraContainers: |
+            - name: platform-orgs
+              # The dashboard sidecar's image: Python with PyYAML, for the alert files
+              image: quay.io/kiwigrid/k8s-sidecar@sha256:092dbe0c335fba9af414a27630ca68f34df6185784fa847d9954187e69dbfdd7
+              command: [sh, -c, '[ -f /etc/grafana-platforms/reconcile.py ] && exec python -u /etc/grafana-platforms/reconcile.py || exec sleep infinity']
+              # ${VAR}s in the org routes and copied datasources, as Grafana's own env
+              envFrom:
+                - secretRef: { name: grafana-alert-routing, optional: true }
+              env:
+                - name: GF_ADMIN_USER
+                  valueFrom: { secretKeyRef: { name: kube-prometheus-stack-grafana, key: admin-user } }
+                - name: GF_ADMIN_PASSWORD
+                  valueFrom: { secretKeyRef: { name: kube-prometheus-stack-grafana, key: admin-password } }
+              volumeMounts:
+                - { name: grafana-platforms, mountPath: /etc/grafana-platforms, readOnly: true }
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 65534
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 5m, memory: 32Mi }
+                limits: { memory: 96Mi }
+          extraVolumes:
+            - name: grafana-platforms
+              configMap: { name: grafana-platforms, optional: true }
+          # kind-up.sh: client secret + the YON CA (Keycloak's cert issuer)
+          extraSecretMounts:
+            - name: grafana-oidc
+              secretName: grafana-oidc
+              mountPath: /etc/secrets/grafana-oidc
+              readOnly: true
+          ingress:
+            enabled: true
+            ingressClassName: nginx
+            hosts: [grafana.yon.localhost]
+            annotations:
+              cert-manager.io/cluster-issuer: yon-ca
+            tls:
+              - hosts: [grafana.yon.localhost]
+                secretName: grafana-tls
+        prometheusOperator:
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+        kube-state-metrics:
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+        prometheus-node-exporter:
+          # node_drm_memory_vram_{used,size}_bytes: Ollama, Jellyfin and games share
+          # one GPU, and a model that won't load leaves no other trace of why.
+          # Helm replaces lists: the first two are the chart's defaults, kept so
+          # container overlays and pod mounts stay out of the filesystem metrics.
+          extraArgs:
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|var/lib/docker/.+|var/lib/kubelet/.+)($|/)
+            - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|erofs)$
+            - --collector.drm
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 64Mi }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true

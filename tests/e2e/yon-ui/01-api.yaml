@@ -1,0 +1,38 @@
+# Through the ingress, as Keycloak users: reads for anyone, deploys refused
+# for non-admins, and a forged groups header doesn't help. Host https to
+# *.yon.localhost is unreliable (ufw REDIRECT on the homelab box), so curl
+# runs in a pod; curl pins *.localhost to loopback, hence --resolve.
+apiVersion: kuttl.dev/v1beta1
+kind: TestStep
+commands:
+  - script: |
+      set -e
+      PW=$(kubectl -n keycloak get secret keycloak-secrets -o jsonpath='{.data.YON_USER_PASSWORD}' | base64 -d)
+      IP=$(kubectl -n ingress-nginx get svc ingress-nginx-controller -o jsonpath='{.spec.clusterIP}')
+      CA=$(kubectl -n yon-ui get secret yon-ui-tls -o jsonpath='{.data.ca\.crt}')
+      kubectl -n yon-ui delete pod e2e-curl --ignore-not-found >/dev/null
+      kubectl -n yon-ui run e2e-curl --image=curlimages/curl:8.17.0 --restart=Never --command -- sleep 900 >/dev/null
+      trap 'kubectl -n yon-ui delete pod e2e-curl --wait=false >/dev/null' EXIT
+      kubectl -n yon-ui wait --for=condition=Ready pod/e2e-curl --timeout=120s >/dev/null
+      # Values go in on stdin: nothing lands in the pod spec.
+      OUT=$(kubectl -n yon-ui exec -i e2e-curl -- sh -s <<SH
+      set -e
+      echo "$CA" | base64 -d > /tmp/ca.crt
+      R="--cacert /tmp/ca.crt --resolve yon.yon.localhost:443:$IP --resolve keycloak.yon.localhost:443:$IP"
+      tok() {
+        curl -sf \$R https://keycloak.yon.localhost/realms/yon/protocol/openid-connect/token \
+          -d grant_type=password -d client_id=kubernetes -d scope=openid -d username=\$1 --data-urlencode password='$PW' |
+          sed -n 's/.*"id_token":"\([^"]*\)".*/\1/p'
+      }
+      api() { # user method path [extra curl args] -> status code, body in /tmp/body
+        u=\$1 m=\$2 p=\$3; shift 3
+        curl -s \$R -o /tmp/body -w '%{http_code}' -X \$m -H "Authorization: Bearer \$(tok \$u)" "\$@" https://yon.yon.localhost\$p
+      }
+      # ponytail: no admin deploy here since the demo app went; add one back with the next real app.
+      APP='{"repo":"https://github.com/Jabril-Mahamud/yon","name":"authz-check"}'
+      [ "\$(api jabril GET /api/services)" = 200 ] || { echo "services:"; cat /tmp/body; exit 1; }
+      [ "\$(api alice POST /api/deploys -d "\$APP")" = 403 ] || { echo "alice deploy:"; cat /tmp/body; exit 1; }
+      [ "\$(api alice POST /api/deploys -H 'X-Forwarded-Groups: yon-admins' -d "\$APP")" = 403 ] || { echo "alice forged groups:"; cat /tmp/body; exit 1; }
+      SH
+      )
+      echo "$OUT"

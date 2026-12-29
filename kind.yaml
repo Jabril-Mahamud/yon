@@ -1,0 +1,46 @@
+# Local cluster, created by scripts/kind-up.sh, which swaps @YON_HOME@ for an
+# absolute path (kind wants one). Every change here means recreating the
+# cluster (yon down && yon up), so registry, TLS and OIDC prep landed together.
+# Apps: http://<host>.localhost:8080 (host 80 is caddy's), https://<host>.localhost.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+# Pods pull from yon-registry: kind-up.sh writes certs.d/localhost:5001/hosts.toml
+# into the node. kind's containerd config sets no config_path, so certs.d is ignored without this.
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+nodes:
+  - role: control-plane
+    labels:
+      # ingress-nginx's kind provider only schedules onto nodes with this label
+      ingress-ready: "true"
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 8080
+        protocol: TCP
+      # Loopback only: tailscale holds 443 on its own IP, and a wildcard bind would collide.
+      # Port-less https keeps the OIDC issuer URL the same for browser, pods and apiserver.
+      - containerPort: 443
+        hostPort: 443
+        listenAddress: 127.0.0.1
+        protocol: TCP
+    extraMounts:
+      - hostPath: "@YON_HOME@/auth"
+        containerPath: /etc/yon/auth
+        readOnly: true
+    # Structured auth config, not --oidc-* flags: the apiserver reloads the file
+    # live, so OIDC (Keycloak) is wired later without recreating the cluster.
+    # kubeadm v1beta3 here (kind's choice), so extraArgs is a map.
+    kubeadmConfigPatches:
+      - |
+        kind: ClusterConfiguration
+        apiServer:
+          extraArgs:
+            authentication-config: /etc/yon/auth/config.yaml
+          extraVolumes:
+            - name: yon-auth
+              hostPath: /etc/yon/auth
+              mountPath: /etc/yon/auth
+              readOnly: true
+              pathType: Directory

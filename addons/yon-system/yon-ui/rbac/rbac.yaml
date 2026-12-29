@@ -1,0 +1,82 @@
+# yon-ui reads the cluster and starts deploy Jobs.
+# Synced by the yon-ui Application, not the root: the SA's namespace comes
+# from the chart (wave -2). Keep it this narrow: tests/yon-ui-rbac.sh.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: yon-ui
+  namespace: yon-ui
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+---
+# Reads only. No secrets, no configmaps, no pod logs outside yon-system (the
+# Role below). Pod specs, env values included, are readable: the status lists
+# each service's pods, and the API never returns their env.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: yon-ui
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods, namespaces, resourcequotas]
+    verbs: [get, list]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  # A service's group (yon.dev/group) is on its Deployment and CronJobs; their pod
+  # templates show nothing the pods don't already.
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: yon-ui
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: yon-ui
+subjects:
+  - kind: ServiceAccount
+    name: yon-ui
+    namespace: yon-ui
+---
+# Writes only where deploys run. Secrets are create-only: the per-deploy
+# Secret holding form values; reading yon-git-push stays impossible.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: yon-ui
+  namespace: yon-system
+rules:
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create, delete]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  # Deploy Job logs (GET /api/deploys/{id}/logs), the only logs the API reads.
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: yon-ui
+  namespace: yon-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: yon-ui
+subjects:
+  - kind: ServiceAccount
+    name: yon-ui
+    namespace: yon-ui

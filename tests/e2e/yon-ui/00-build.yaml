@@ -1,0 +1,18 @@
+# yon-ui: `yon serve` behind oauth2-proxy.
+# Needs $YON_HOME/github-push-token at `yon up`, like deploy-job.
+apiVersion: kuttl.dev/v1beta1
+kind: TestStep
+commands:
+  - script: |
+      set -e
+      [ "$(kubectl get ns yon-system -o jsonpath='{.metadata.annotations.yon\.dev/deploys}')" = enabled ] ||
+        { echo "deploys disabled: write \$YON_HOME/github-push-token, then yon up"; exit 1; }
+      kubectl -n yon-system rollout status deploy/buildkitd --timeout=120s
+  # The image under test is this checkout's; values.yaml pins this tag.
+  - script: cd ../../.. && docker buildx build -q -t localhost:5001/yon:e2e --push .
+    timeout: 900
+  - script: |
+      set -e
+      kubectl -n yon-ui rollout restart deploy/yon-ui
+      kubectl -n yon-ui rollout status deploy/yon-ui --timeout=300s
+    timeout: 320

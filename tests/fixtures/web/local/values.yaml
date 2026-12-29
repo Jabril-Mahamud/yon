@@ -1,0 +1,13 @@
+service:
+  endpoints:
+    internal:
+      hosts:
+        - web.yon.localhost:8080
+  deployment:
+    containers:
+      frontend:
+        image:
+          ref: yon-web-frontend:local
+      backend:
+        image:
+          ref: yon-web-backend:local

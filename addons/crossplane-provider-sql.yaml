@@ -1,0 +1,13 @@
+# Applied directly by the root app, not via Helm: provider-sql is a Crossplane
+# package. Its CRD comes from the crossplane chart (wave 2), so this sits a wave
+# later, once the crossplane Application is Healthy.
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-sql
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  # xpkg.crossplane.io, not xpkg.upbound.io: the upbound mirror has stale tags.
+  # Talks to CNPG in-cluster, so no cloud credentials and no runtimeConfigRef.
+  package: xpkg.crossplane.io/crossplane-contrib/provider-sql:v0.16.2

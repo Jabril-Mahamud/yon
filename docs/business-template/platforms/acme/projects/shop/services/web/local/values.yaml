@@ -1,0 +1,10 @@
+# The cluster's own hosts and the image yon add built
+service:
+  endpoints:
+    internal:
+      hosts: [shop.example.com]
+  deployment:
+    containers:
+      app:
+        image:
+          ref: registry.example.com/shop-web:0000000

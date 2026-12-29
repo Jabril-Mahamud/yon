@@ -1,0 +1,27 @@
+{{- if not .Values.namespace }}
+{{- $svc := .Values.service }}
+# A platform service's own namespace. yon.dev/guarded puts it under the same
+# admission policy as projects (addons/project-guard.yaml); its host access is
+# granted here, from service.yaml, like a project's from project.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "yon.name" . }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+    {{- with $svc.hostPaths }}
+    yon.dev/host-paths: {{ join "," . | quote }}
+    {{- end }}
+    {{- with $svc.hostPorts }}
+    yon.dev/host-ports: {{ join "," . | quote }}
+    {{- end }}
+  labels:
+    {{- include "yon.labels" . | nindent 4 }}
+    yon.dev/guarded: "true"
+    {{- if $svc.privileged }}
+    yon.dev/privileged: "true"
+    {{- end }}
+    {{- with .Values.podSecurity }}
+    pod-security.kubernetes.io/enforce: {{ . }}
+    {{- end }}
+{{- end }}

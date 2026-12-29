@@ -1,0 +1,9 @@
+# YON's own deploy machinery: buildkitd, deploy
+# Jobs (yon-ui runs in its own namespace). No project label, so project-guard doesn't apply:
+# buildkitd needs privileged. kind-up creates it early for yon-git-push.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: yon-project
+description: Renders a YON project (namespace, RBAC, quotas, network policies) from platforms/<platform>/projects/<name>/project.yaml
+type: application
+version: 0.3.0

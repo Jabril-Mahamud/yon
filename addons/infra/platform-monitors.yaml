@@ -1,0 +1,59 @@
+# Scrapes for the platform controllers whose state alerts need
+# (addons/infra/platform-alerts.yaml). Each keeps only its status gauges: the
+# rest is controller-runtime noise nobody queries.
+# Wave 5: after kube-prometheus-stack (4) installs the PodMonitor CRD.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: argocd-application-controller
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: argocd-application-controller
+  podMetricsEndpoints:
+    - port: metrics
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: argocd_app_(info|sync_total)
+          action: keep
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: external-secrets
+  namespace: external-secrets
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: external-secrets
+  podMetricsEndpoints:
+    - port: metrics
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: externalsecret_status_condition
+          action: keep
+---
+# provider-sql's managed resources (Database, Role, Grant): counts per kind of
+# how many exist, are Ready and are Synced.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: provider-sql
+  namespace: crossplane-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  selector:
+    matchLabels:
+      pkg.crossplane.io/provider: provider-sql
+  podMetricsEndpoints:
+    - port: metrics
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: crossplane_managed_resource_(exists|ready|synced)
+          action: keep

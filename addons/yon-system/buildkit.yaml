@@ -1,0 +1,77 @@
+# The engine behind `docker buildx`, on its own: deploy Jobs have no Docker
+# daemon, so `yon add` builds here (YON_BUILDKIT=tcp://buildkitd.yon-system:1234)
+# and pushes as it builds. Railpack is a BuildKit frontend, so one engine
+# covers Dockerfile and no-Dockerfile repos. Kind's: k3s runs
+# clusters/k3s/addons/buildkit.yaml (host network, loopback only).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildkitd
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+data:
+  # Plain-http registry under both names: Jobs push to yon-registry:5000
+  # (YON_PUSH_REGISTRY, the kind network), values.yaml keeps localhost:5001.
+  buildkitd.toml: |
+    [registry."yon-registry:5000"]
+      http = true
+    [registry."localhost:5001"]
+      http = true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: buildkitd
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: buildkitd }
+  template:
+    metadata:
+      labels: { app: buildkitd }
+    spec:
+      containers:
+        - name: buildkitd
+          image: moby/buildkit:v0.34.2
+          args: [--addr, tcp://0.0.0.0:1234, --config, /etc/buildkit/buildkitd.toml]
+          # ponytail: privileged, building mounts filesystems. Rootless needs
+          # unconfined seccomp/AppArmor, flaky on Kind (ui.md risk 3).
+          securityContext:
+            privileged: true
+          ports:
+            - name: buildkit
+              containerPort: 1234
+          readinessProbe:
+            tcpSocket: { port: buildkit }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 4Gi }
+          volumeMounts:
+            - name: config
+              mountPath: /etc/buildkit
+            - name: cache
+              mountPath: /var/lib/buildkit
+      volumes:
+        - name: config
+          configMap: { name: buildkitd }
+        # Layer cache dies with the pod: a restart means a cold rebuild, nothing lost.
+        - name: cache
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: buildkitd
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  selector: { app: buildkitd }
+  ports:
+    - name: buildkit
+      port: 1234
+      targetPort: buildkit

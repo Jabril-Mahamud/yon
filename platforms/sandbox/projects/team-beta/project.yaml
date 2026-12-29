@@ -1,0 +1,5 @@
+project:
+  name: team-beta
+  # Exercises addons/project-guard.yaml (tests/e2e/projects/04-assert.yaml).
+  # /tmp: harmless on the node, and the e2e only dry-runs against it.
+  hostPaths: [/tmp]

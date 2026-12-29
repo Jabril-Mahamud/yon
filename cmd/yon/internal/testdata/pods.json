@@ -1,0 +1,67 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "name": "jellyfin-84bfc85fcb-5jvll",
+        "namespace": "media",
+        "labels": {
+          "app.kubernetes.io/managed-by": "yon",
+          "app.kubernetes.io/name": "jellyfin",
+          "pod-template-hash": "84bfc85fcb"
+        },
+        "ownerReferences": [
+          {
+            "apiVersion": "apps/v1",
+            "blockOwnerDeletion": true,
+            "controller": true,
+            "kind": "ReplicaSet",
+            "name": "jellyfin-84bfc85fcb",
+            "uid": "2228d500-9695-4cd9-9d1a-549b23b76899"
+          }
+        ]
+      },
+      "status": {
+        "phase": "Running",
+        "conditions": [
+          {
+            "type": "PodReadyToStartContainers",
+            "status": "True",
+            "lastTransitionTime": "2026-11-09T15:25:21Z"
+          },
+          {
+            "type": "Initialized",
+            "status": "True",
+            "lastTransitionTime": "2026-11-09T15:25:18Z"
+          },
+          {
+            "type": "Ready",
+            "status": "True",
+            "lastTransitionTime": "2026-11-09T15:25:38Z"
+          },
+          {
+            "type": "ContainersReady",
+            "status": "True",
+            "lastTransitionTime": "2026-11-09T15:25:38Z"
+          },
+          {
+            "type": "PodScheduled",
+            "status": "True",
+            "lastTransitionTime": "2026-11-09T15:25:17Z"
+          }
+        ],
+        "containerStatuses": [
+          {
+            "ready": true,
+            "restartCount": 0,
+            "state": {
+              "running": {
+                "startedAt": "2026-11-09T15:25:23Z"
+              }
+            },
+            "lastState": {}
+          }
+        ]
+      }
+    }
+  ]
+}

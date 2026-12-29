@@ -1,0 +1,45 @@
+# Trace backend. Apps push OTLP straight to it (the chart sets OTEL_* env on
+# every container), so there's no collector in between.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tempo
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: tempo
+    # ponytail: the single-binary chart is deprecated upstream but still the
+    # smallest Tempo there is. Move to tempo-distributed if it stops shipping.
+    targetRevision: "1.24.4"
+    helm:
+      # ponytail: traces on a local PVC (the NVMe on k3s), so they survive
+      # restarts. Multi-node wants object storage.
+      valuesObject:
+        tempo:
+          # A tenant per platform, as Loki: a pod's spans carry its own (OTEL_EXPORTER_OTLP_HEADERS),
+          # ingress-nginx's come through Alloy as yon's (addons/alloy.yaml). Main reads them all.
+          multitenancyEnabled: true
+          # Default receivers include OTLP gRPC 4317 and HTTP 4318.
+          # Recent requests only; the cap (local-path ignores the claim size).
+          retention: 72h
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 1Gi }
+        # Mounted at /var/tempo (WAL and blocks). No storageClass: the default.
+        persistence:
+          enabled: true
+          size: 2Gi
+        serviceMonitor:
+          enabled: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tempo
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

@@ -1,0 +1,53 @@
+{{- $svc := .Values.service }}
+{{- $name := include "yon.name" . }}
+{{- /* ponytail: no Job template. A one-shot is a suspend: true CronJob run with kubectl create job --from */}}
+{{- range $job, $j := $svc.jobs }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  # Namespaced like the Deployment, so no yon.id project prefix
+  name: {{ $name }}-{{ $job }}
+  namespace: {{ include "yon.namespace" $ }}
+  labels:
+    {{- include "yon.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ required (printf "service.jobs.%s.schedule is required" $job) $j.schedule | quote }}
+  {{- with $j.timeZone }}
+  timeZone: {{ . }}
+  {{- end }}
+  suspend: {{ $j.suspend | default false }}
+  concurrencyPolicy: Forbid
+  # Past 100 missed runs (box off for days) the controller stops scheduling;
+  # the deadline caps how far back it counts.
+  startingDeadlineSeconds: 86400
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # kube_job_failed stays 1 while a failed Job exists, and failedJobsHistoryLimit
+      # keeps one until the next failure: without a TTL, KubeJobFailed fires for
+      # good after one bad night. Logs outlive the Job in Loki.
+      ttlSecondsAfterFinished: 86400
+      activeDeadlineSeconds: {{ $j.timeoutSeconds | default 3600 }}
+      template:
+        metadata:
+          labels:
+            # Not the service's name label: the Service selects on it and
+            # would route to a running job pod.
+            app.kubernetes.io/name: {{ $name }}-{{ $job }}
+            app.kubernetes.io/managed-by: yon
+            {{- with $svc.group }}
+            yon.dev/group: {{ . | quote }}
+            {{- end }}
+        spec:
+          restartPolicy: Never
+          {{- with include "yon.pod" $ }}
+          {{- . | nindent 10 }}
+          {{- end }}
+          containers:
+            {{- include "yon.containers" (dict "root" $ "containers" (required (printf "service.jobs.%s.containers is required" $job) $j.containers) "path" (printf "service.jobs.%s.containers" $job) "inheritPorts" false) | nindent 12 }}
+          {{- if $svc.volumes }}
+          volumes:
+            {{- include "yon.volumes" $ | nindent 12 }}
+          {{- end }}
+{{- end }}

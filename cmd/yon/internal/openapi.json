@@ -1,0 +1,306 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "yon API",
+    "version": "1",
+    "description": "The YON UI's JSON API (`yon serve`). Behind oauth2-proxy: a user reads the platforms they hold `<platform>-viewer`, `-member` or `-admin` on (`yon-admins`: all), deploys need `yon-admins` or `<platform>-member`/`-admin` on the target project's platform. Scripts send a Keycloak id_token from the `kubernetes` client as `Authorization: Bearer`."
+  },
+  "servers": [{ "url": "/" }],
+  "security": [{ "session": [] }, { "bearer": [] }],
+  "paths": {
+    "/api/me": {
+      "get": {
+        "summary": "Who is logged in",
+        "tags": ["meta"],
+        "responses": {
+          "200": { "description": "The caller", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Me" } } } },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/services": {
+      "get": {
+        "summary": "Every service, its instances per environment, and the platform apps",
+        "tags": ["services"],
+        "responses": {
+          "200": { "description": "Platform status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Status" } } } },
+          "401": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/services/{name}": {
+      "get": {
+        "summary": "One service, with its pods",
+        "tags": ["services"],
+        "parameters": [
+          { "name": "name", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "project", "in": "query", "description": "Needed when two projects have a service of the same name", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": { "description": "The service", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Service" } } } },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/platforms": {
+      "get": {
+        "summary": "Platforms, each with its projects",
+        "tags": ["platforms"],
+        "responses": {
+          "200": { "description": "Platforms", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Platform" } } } } }
+        }
+      }
+    },
+    "/api/platforms/{platform}": {
+      "get": {
+        "summary": "One platform, with its projects",
+        "tags": ["platforms"],
+        "parameters": [{ "name": "platform", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "The platform", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Platform" } } } },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/projects/{project}": {
+      "get": {
+        "summary": "One project: its service count and the quota closest to its limit",
+        "tags": ["platforms"],
+        "parameters": [{ "name": "project", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "The project", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Project" } } } },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/deploys": {
+      "get": {
+        "summary": "Deploy Jobs, newest first",
+        "tags": ["deploys"],
+        "responses": {
+          "200": { "description": "Deploys", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Deploy" } } } } }
+        }
+      },
+      "post": {
+        "summary": "Deploy a GitHub repo (`yon add` in a Job). yon-admins anywhere; members and admins of a platform into its existing projects (`project` required)",
+        "tags": ["deploys"],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DeployRequest" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "Job created",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "description": "A deploy for this service is still running", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Deploys disabled: no push token on this cluster", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/projects": {
+      "post": {
+        "summary": "Create a project (`yon project create` in a Job, push only: ArgoCD makes the namespace, RBAC and quota). yon-admins anywhere; a platform's admins on their own platform. Only into an existing platform (a new one needs its Keycloak groups and Grafana org first). The Job is listed with the deploys",
+        "tags": ["platforms"],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ProjectRequest" } } }
+        },
+        "responses": {
+          "202": {
+            "description": "Job created",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "409": { "description": "A namespace of that name already exists", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Deploys disabled: no push token on this cluster", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/repo-needs": {
+      "get": {
+        "summary": "What `yon add` would detect in a GitHub repo (compose Postgres, .env.example keys), so the deploy form can ask for the values. yon-admins or a platform member: it clones the repo",
+        "tags": ["deploys"],
+        "parameters": [
+          { "name": "repo", "in": "query", "required": true, "schema": { "type": "string" }, "description": "https://github.com/<owner>/<repo> or git@github.com:<owner>/<repo>" }
+        ],
+        "responses": {
+          "200": { "description": "Detected needs", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Needs" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "403": { "$ref": "#/components/responses/Error" },
+          "502": { "description": "The clone failed (missing or private repo)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/deploys/{id}": {
+      "get": {
+        "summary": "One deploy",
+        "tags": ["deploys"],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": {
+          "200": { "description": "The deploy", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Deploy" } } } },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/deploys/{id}/logs": {
+      "get": {
+        "summary": "The deploy Job's log, last 1000 lines. Empty while Pending",
+        "tags": ["deploys"],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "pattern": "^[0-9a-f]{10}$" } }],
+        "responses": {
+          "200": { "description": "Log text", "content": { "text/plain": { "schema": { "type": "string" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "session": { "type": "apiKey", "in": "cookie", "name": "_oauth2_proxy", "description": "Browser login through oauth2-proxy" },
+      "bearer": { "type": "http", "scheme": "bearer", "description": "Keycloak id_token (client `kubernetes`)" }
+    },
+    "responses": {
+      "Error": { "description": "Error", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    },
+    "schemas": {
+      "Error": { "type": "object", "properties": { "error": { "type": "string" } }, "required": ["error"] },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "user": { "type": "string" },
+          "groups": { "type": "array", "items": { "type": "string" } },
+          "admin": { "type": "boolean" },
+          "roles": { "type": "object", "additionalProperties": { "type": "string", "enum": ["viewer", "member", "admin"] }, "description": "the caller's role per platform, from its Keycloak groups" },
+          "deploysEnabled": { "type": "boolean" }
+        }
+      },
+      "Flag": {
+        "type": "object",
+        "properties": { "severity": { "type": "string", "enum": ["crit", "warn"] }, "reason": { "type": "string" } }
+      },
+      "Instance": {
+        "type": "object",
+        "description": "The service's ArgoCD Application in one environment",
+        "properties": {
+          "app": { "type": "string" },
+          "env": { "type": "string" },
+          "sync": { "type": "string", "examples": ["Synced", "OutOfSync", "Unknown"] },
+          "health": { "type": "string", "examples": ["Healthy", "Progressing", "Degraded", "Missing", "Unknown"] },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "url": { "type": "string" },
+          "flags": { "type": "array", "items": { "$ref": "#/components/schemas/Flag" } }
+        }
+      },
+      "Pod": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "phase": { "type": "string" },
+          "ready": { "type": "boolean" },
+          "restarts": { "type": "integer" },
+          "reason": { "type": "string", "description": "A container's waiting reason" }
+        }
+      },
+      "Service": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string" },
+          "platform": { "type": "string" },
+          "project": { "type": "string" },
+          "dir": { "type": "string" },
+          "namespace": { "type": "string" },
+          "group": { "type": "string", "description": "yon.dev/group label of the service's Deployment or CronJobs (service.group); absent when ungrouped" },
+          "instances": { "type": "array", "items": { "$ref": "#/components/schemas/Instance" } },
+          "pods": { "type": "array", "items": { "$ref": "#/components/schemas/Pod" } }
+        }
+      },
+      "App": {
+        "type": "object",
+        "description": "A non-service Application: addons, projects, roots",
+        "properties": {
+          "name": { "type": "string" },
+          "sync": { "type": "string" },
+          "health": { "type": "string" },
+          "flags": { "type": "array", "items": { "$ref": "#/components/schemas/Flag" } }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "properties": {
+          "services": { "type": "array", "items": { "$ref": "#/components/schemas/Service" } },
+          "platform": { "type": "array", "items": { "$ref": "#/components/schemas/App" } },
+          "otherUrls": { "type": "object", "description": "Ingresses no service claims (ArgoCD, Keycloak, Grafana...)", "additionalProperties": { "type": "string" } }
+        }
+      },
+      "Platform": {
+        "type": "object",
+        "description": "One user's or business's space",
+        "properties": {
+          "name": { "type": "string" },
+          "services": { "type": "integer" },
+          "projects": { "type": "array", "items": { "$ref": "#/components/schemas/Project" } }
+        }
+      },
+      "Project": {
+        "type": "object",
+        "description": "One product in a platform: exactly one namespace",
+        "properties": {
+          "name": { "type": "string" },
+          "platform": { "type": "string" },
+          "services": { "type": "integer" },
+          "peak": { "type": "string", "description": "The resource closest to its quota" },
+          "platformService": { "type": "boolean", "description": "A platform service's own namespace, not a project: no quota, nothing to deploy into" },
+          "peakUse": { "type": "number" },
+          "flags": { "type": "array", "items": { "$ref": "#/components/schemas/Flag" } }
+        }
+      },
+      "Deploy": {
+        "type": "object",
+        "description": "One deploy Job. Never carries secret values",
+        "properties": {
+          "id": { "type": "string" },
+          "service": { "type": "string" },
+          "project": { "type": "string" },
+          "status": { "type": "string", "enum": ["Pending", "Running", "Succeeded", "Failed"] },
+          "requestedBy": { "type": "string" },
+          "started": { "type": "string", "format": "date-time" },
+          "finished": { "type": "string", "format": "date-time" }
+        }
+      },
+      "DeployRequest": {
+        "type": "object",
+        "required": ["repo"],
+        "properties": {
+          "repo": { "type": "string", "description": "https://github.com/<owner>/<repo> or git@github.com:<owner>/<repo>" },
+          "name": { "type": "string", "description": "Service name; defaults to the repo name" },
+          "project": { "type": "string", "description": "Project to deploy into; omitted: a service of its own" },
+          "postgres": { "type": "boolean" },
+          "secrets": { "type": "object", "description": "KEY: value, stored in yon-secrets, never returned", "additionalProperties": { "type": "string" } },
+          "buildArgs": { "type": "array", "items": { "type": "string" }, "description": "[component:]KEY=VALUE" }
+        }
+      },
+      "ProjectRequest": {
+        "type": "object",
+        "required": ["name", "platform"],
+        "properties": {
+          "name": { "type": "string", "description": "The project, and its namespace" },
+          "platform": { "type": "string" }
+        }
+      },
+      "Needs": {
+        "type": "object",
+        "required": ["postgres", "secrets"],
+        "properties": {
+          "postgres": { "type": "boolean", "description": "The repo's compose file runs Postgres" },
+          "postgresFrom": { "type": "string", "description": "That compose file" },
+          "secrets": { "type": "array", "items": { "type": "string" }, "description": ".env.example keys YON doesn't inject itself" }
+        }
+      }
+    }
+  }
+}

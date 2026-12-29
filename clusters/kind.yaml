@@ -1,0 +1,37 @@
+# Root application for the local Kind cluster. Applied by scripts/kind-up.sh.
+# It is not managed by itself, so edits here need a re-apply.
+# Names main, not HEAD: HEAD follows whatever GitHub's default branch is.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Jabril-Mahamud/yon.git
+    targetRevision: main
+    path: addons
+    directory:
+      # Directory sources are non-recursive by default: subfolders never sync,
+      # yet the app still reports Synced.
+      recurse: true
+      # yon-ui's chart values and RBAC: the yon-ui Application syncs them
+      # (values aren't manifests).
+      exclude: "yon-system/yon-ui/*"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      # Addon CRs render before their CRDs exist on the first sync; skip the
+      # dry run rather than fail the whole wave.
+      - SkipDryRunOnMissingResource=true
+      # Big CRDs overflow the last-applied annotation with client-side apply.
+      - ServerSideApply=true
+    # A failed auto-sync isn't retried until the next commit. Retry rides out
+    # CRDs that land late (e.g. provider-sql's, installed by Crossplane).
+    retry:
+      limit: 10
+      backoff: { duration: 30s, factor: 2, maxDuration: 5m }

@@ -1,0 +1,168 @@
+# Cloud only: yon-pg streams WAL and a nightly base backup to the business's
+# S3 bucket (Hetzner Object Storage), through CNPG's barman-cloud plugin. The
+# homelab dumps to its HDD instead (platforms/yon/services/yon-pg-backup).
+# The plugin, not the Cluster's own barmanObjectStore: CNPG 1.30 warns that the
+# in-tree one is removed in 1.31.
+# Restore: docs/agents/cloud-backups.md.
+#
+# The bucket, endpoint and keys live in the yon-backup-s3 Secret in platform-db,
+# made by kind-up from $YON_HOME/backup-s3/ (docs/agents/cloud-backups.md), never in git. An ObjectStore can't
+# read destinationPath from a Secret, so a hook applies it, and points the shared
+# yon-pg (addons/infra/cnpg-cluster.yaml) at it, under its own field manager: the
+# root app's apply never owns spec.plugins, so it doesn't strip it, and the
+# shared manifest stays as the homelab renders it.
+# shortcut: no PVC (project.volumes) backups, a fresh cloud cluster runs only
+# YON's own platform, whose state is Postgres and yon-secrets; add one when a
+# business project mounts a volume.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: plugin-barman-cloud
+  namespace: argocd
+  annotations:
+    # After the CNPG operator (wave 1) and cert-manager, which issues its TLS
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  project: default
+  source:
+    repoURL: https://cloudnative-pg.github.io/charts
+    chart: plugin-barman-cloud
+    targetRevision: "0.9.0"
+  destination:
+    server: https://kubernetes.default.svc
+    # The plugin must share the operator's namespace
+    namespace: cnpg-system
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: yon-pg-backup-config
+  namespace: platform-db
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: yon-pg-backup-config
+  namespace: platform-db
+rules:
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [barmancloud.cnpg.io]
+    resources: [objectstores]
+    verbs: [get, list, watch, create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: yon-pg-backup-config
+  namespace: platform-db
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: yon-pg-backup-config
+subjects:
+  - kind: ServiceAccount
+    name: yon-pg-backup-config
+    namespace: platform-db
+---
+# Reruns on every sync of this root. No yon-backup-s3 Secret: backups stay off
+# and the sync still succeeds (kind-up warns on every yon up); once kind-up
+# makes it, the next sync turns them on. The first apply restarts yon-pg once
+# (the plugin adds a sidecar).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: yon-pg-backup-config
+  namespace: platform-db
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  # Rides out the plugin's ObjectStore CRD landing late (exponential, ~30 min)
+  backoffLimit: 10
+  template:
+    spec:
+      serviceAccountName: yon-pg-backup-config
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: apply
+          # bash + kubectl, already used by yon's backup
+          image: bitnami/kubectl@sha256:0f8dfc72d1fd8731347148ad1cb821c5053af1defea41d1500b37e5af9d61316
+          command:
+            - sh
+            - -ec
+            - |
+              [ -n "${BUCKET:-}" ] || { echo "no yon-backup-s3 Secret: backups off"; exit 0; }
+              # Roots aren't wave-ordered: wait for the root app's yon-pg, or the
+              # apply below would create a bare Cluster of its own
+              kubectl -n platform-db wait --for=create cluster/yon-pg --timeout=10m
+              # --force-conflicts: spec.plugins is this hook's, also after a
+              # restore applied it (CNPG's defaulted enabled: true reads as a conflict)
+              kubectl apply --server-side --force-conflicts --field-manager=yon-backups -f - <<EOF
+              apiVersion: barmancloud.cnpg.io/v1
+              kind: ObjectStore
+              metadata:
+                name: yon-pg-backups
+                namespace: platform-db
+              spec:
+                # Base backups (and the WAL they need) older than this are pruned
+                retentionPolicy: 30d
+                configuration:
+                  destinationPath: s3://${BUCKET}/
+                  endpointURL: ${ENDPOINT}
+                  s3Credentials:
+                    accessKeyId: { name: yon-backup-s3, key: ACCESS_KEY_ID }
+                    secretAccessKey: { name: yon-backup-s3, key: ACCESS_SECRET_KEY }
+                  wal: { compression: gzip }
+                  data: { compression: gzip }
+              ---
+              apiVersion: postgresql.cnpg.io/v1
+              kind: Cluster
+              metadata:
+                name: yon-pg
+                namespace: platform-db
+              spec:
+                plugins:
+                  - name: barman-cloud.cloudnative-pg.io
+                    # Continuous WAL archiving to the ObjectStore
+                    isWALArchiver: true
+                    parameters:
+                      barmanObjectName: yon-pg-backups
+                      # A restored cluster archives under a new name: barman
+                      # refuses to write WAL into a non-empty archive
+                      serverName: ${SERVER_NAME:-yon-pg}
+              EOF
+          env:
+            - { name: BUCKET, valueFrom: { secretKeyRef: { name: yon-backup-s3, key: BUCKET, optional: true } } }
+            - { name: ENDPOINT, valueFrom: { secretKeyRef: { name: yon-backup-s3, key: ENDPOINT, optional: true } } }
+            - { name: SERVER_NAME, valueFrom: { secretKeyRef: { name: yon-backup-s3, key: SERVER_NAME, optional: true } } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          resources:
+            limits: { memory: 128Mi }
+---
+# Nightly base backup. WAL streams in between, so a restore reaches any point
+# since the oldest base backup kept.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: yon-pg-nightly
+  namespace: platform-db
+spec:
+  # Six fields, seconds first; operator time (UTC)
+  schedule: "0 0 3 * * *"
+  cluster: { name: yon-pg }
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  backupOwnerReference: self

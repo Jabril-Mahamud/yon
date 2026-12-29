@@ -1,0 +1,7 @@
+{
+  "items": [
+    {"metadata": {"name": "diun", "labels": {"kubernetes.io/metadata.name": "diun"}}},
+    {"metadata": {"name": "media", "labels": {"kubernetes.io/metadata.name": "media", "yon.dev/project": "media", "yon.dev/platform": "media"}}},
+    {"metadata": {"name": "cookbooks", "labels": {"kubernetes.io/metadata.name": "cookbooks", "yon.dev/project": "cookbooks", "yon.dev/platform": "media"}}}
+  ]
+}

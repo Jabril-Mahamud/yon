@@ -1,0 +1,12 @@
+service:
+  jobs:
+    sync:
+      containers:
+        sync:
+          image:
+            ref: yon-sync:local
+    nightly:
+      containers:
+        run:
+          image:
+            ref: yon-run:local

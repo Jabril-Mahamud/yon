@@ -1,0 +1,25 @@
+# Tags each chart's version when a chart changes on main, so business repos can
+# pin it (docs/business-template). Only a new version gets a tag; an existing
+# tag is never moved. tests/chart-version.sh makes sure a changed chart bumps.
+name: chart-tags
+on:
+  push:
+    branches: [main]
+    paths: [charts/**]
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # every tag, to see which versions exist
+      - run: |
+          for chart in charts/*/Chart.yaml; do
+            tag="$(yq -r .name "$chart")-v$(yq -r .version "$chart")"
+            git rev-parse -q --verify "refs/tags/$tag" >/dev/null && continue
+            git tag "$tag" && git push origin "$tag"
+          done

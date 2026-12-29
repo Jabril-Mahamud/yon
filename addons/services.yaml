@@ -1,0 +1,49 @@
+# One Application per platforms/sandbox/services/<name>/ (Kind's yon add),
+# rendered through charts/yon-service from main.
+# Wave 7: after the CNPG cluster (5) and provider-sql config (6), so a service's
+# database has somewhere to land on a fresh cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: services
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  # Orphan, never cascade: a deleted app would take its YonPostgres DB with it
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  generators:
+    - git:
+        repoURL: https://github.com/Jabril-Mahamud/yon.git
+        revision: main
+        directories:
+          - path: platforms/sandbox/services/*
+  template:
+    metadata:
+      name: "{{ .path.basename }}"
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/Jabril-Mahamud/yon.git
+        targetRevision: main
+        path: charts/yon-service
+        helm:
+          # Relative to the chart path; ArgoCD allows it while it stays in the repo.
+          valueFiles:
+            - ../../platforms/sandbox/services/{{ .path.basename }}/service.yaml
+            - ../../platforms/sandbox/services/{{ .path.basename }}/local/values.yaml
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{ .path.basename }}"
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions:
+          - ServerSideApply=true
+          - SkipDryRunOnMissingResource=true
+        # A failed auto-sync isn't retried until the next commit
+        retry:
+          limit: 10
+          backoff: { duration: 30s, factor: 2, maxDuration: 5m }

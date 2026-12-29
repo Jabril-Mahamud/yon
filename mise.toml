@@ -1,0 +1,16 @@
+# CLI dependencies beyond go/kubectl/helm/kind/docker. `mise install` once.
+[tools]
+# yon add builds repos without a Dockerfile with it; keep the frontend tag in
+# cmd/yon/internal/image.go in step.
+"github:railwayapp/railpack" = "0.40.1"
+kuttl = "0.27.0"
+# tests/yon-postgres.sh renders the YonPostgres composition with it (2.x CLI
+# renders the 1.x-style composition fine; the cluster runs Crossplane 1.20).
+"aqua:crossplane/cli" = "2.5.0"
+# Project kubeconfigs log in through Keycloak with it (yon project create).
+"aqua:int128/kubelogin" = "1.36.4"
+# tests/manifests.sh validates every rendered service and project with it.
+"github:yannh/kubeconform" = "0.7.0"
+# tests/cloud-profile.sh renders clusters/cloud/addons with it (ArgoCD's own
+# jsonnet is go-jsonnet too).
+"aqua:google/go-jsonnet" = "0.21.0"

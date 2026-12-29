@@ -1,0 +1,75 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "4"
+spec:
+  project: default
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: loki
+    targetRevision: "7.3.0"
+    helm:
+      # ponytail: single binary on a local PVC (the NVMe on k3s). Multi-node
+      # wants object storage and SimpleScalable.
+      valuesObject:
+        deploymentMode: SingleBinary
+        loki:
+          # A tenant per platform (Alloy sets it from the namespace's yon.dev/platform), so
+          # a platform's Grafana org reads only its own logs. YON's Main org reads them all
+          # with a multi-tenant header (addons/kube-prometheus-stack.yaml).
+          auth_enabled: true
+          querier:
+            multi_tenant_queries_enabled: true
+          commonConfig:
+            replication_factor: 1
+          storage:
+            type: filesystem
+          # A week, then the compactor deletes it. This is the cap: local-path
+          # doesn't enforce the claim size.
+          limits_config:
+            retention_period: 168h
+          compactor:
+            retention_enabled: true
+            delete_request_store: filesystem
+          # The chart refuses to render without a schema.
+          schemaConfig:
+            configs:
+              - from: "2024-01-01"
+                store: tsdb
+                object_store: filesystem
+                schema: v13
+                index:
+                  prefix: index_
+                  period: 24h
+        singleBinary:
+          replicas: 1
+          # Logs survive restarts and reboots. No storageClass: the cluster
+          # default (k3s local-path, under its data-dir on the NVMe).
+          persistence:
+            enabled: true
+            size: 5Gi
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+        # SimpleScalable targets default to replicas > 0; zero them out.
+        read: { replicas: 0 }
+        write: { replicas: 0 }
+        backend: { replicas: 0 }
+        chunksCache: { enabled: false }
+        resultsCache: { enabled: false }
+        lokiCanary: { enabled: false }
+        monitoring:
+          serviceMonitor: { enabled: true }
+        test: { enabled: false }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: loki
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - SkipDryRunOnMissingResource=true

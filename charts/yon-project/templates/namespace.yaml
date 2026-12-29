@@ -1,0 +1,31 @@
+{{- $t := .Values.project }}
+# Host access lives on the namespace because the project can't edit it (edit
+# role, rbac.yaml); addons/project-guard.yaml reads it from there.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "project.name" . }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    {{- with $t.hostPaths }}
+    yon.dev/host-paths: {{ join "," . | quote }}
+    {{- end }}
+    {{- with $t.hostPorts }}
+    yon.dev/host-ports: {{ join "," . | quote }}
+    {{- end }}
+    {{- /* privileged as a list: only pods whose yon.dev/group or service name is listed */}}
+    {{- if kindIs "slice" $t.privileged }}
+    yon.dev/privileged-for: {{ join "," $t.privileged | quote }}
+    {{- end }}
+  labels:
+    {{- include "project.labels" . | nindent 4 }}
+    {{- /* The UI groups namespaces by platform (internal.scope); set by the ApplicationSet from the path */}}
+    {{- with .Values.platform }}
+    yon.dev/platform: {{ . | quote }}
+    {{- end }}
+    {{- if and (kindIs "bool" $t.privileged) $t.privileged }}
+    yon.dev/privileged: "true"
+    {{- end }}
+    {{- with .Values.podSecurity }}
+    pod-security.kubernetes.io/enforce: {{ . }}
+    {{- end }}

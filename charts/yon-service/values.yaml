@@ -1,0 +1,27 @@
+# Set by the project-services ApplicationSet: deploy into the project's namespace
+# instead of one named after the service.
+namespace: ""
+
+# Everything comes from services/<name>/service.yaml + <env>/values.yaml.
+service: {}
+
+# Platform-level names the chart points at; the objects live outside it.
+# Kubernetes-provider store reading from a central namespace. The source Secret
+# can't share the target's name and namespace, or ESO overwrites its own input.
+secretStore: yon-secrets
+# Tempo's OTLP/HTTP receiver, injected as OTEL_EXPORTER_OTLP_ENDPOINT.
+# shortcut: no tenant header, and Tempo refuses spans without one (addons/tempo.yaml);
+# a service that starts tracing sets OTEL_EXPORTER_OTLP_HEADERS=X-Scope-OrgID=<platform>
+# itself. Inject it here (a platform parameter from the ApplicationSets) once several
+# do: it changes every service's env, so every pod restarts.
+otlpEndpoint: http://tempo.tempo.svc:4318
+# Pod Security level enforced on a platform service's own namespace (restricted
+# on cloud, clusters/cloud/addons/platform.jsonnet). Empty = no label.
+# restricted also gives every pod and container a compliant securityContext
+# (non-root uid/gid/fsGroup 65532, no privilege escalation, no capabilities,
+# RuntimeDefault seccomp) under the service's own.
+podSecurity: ""
+# Signs every TLS Ingress: the local CA, or Let's Encrypt on cloud (clusters/cloud/addons).
+clusterIssuer: yon-ca
+# Keycloak's yon realm, injected as OIDC_ISSUER into auth: true services.
+oidcIssuer: https://keycloak.yon.localhost/realms/yon

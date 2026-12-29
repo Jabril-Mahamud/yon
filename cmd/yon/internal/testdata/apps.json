@@ -1,0 +1,132 @@
+{
+  "items": [
+    {
+      "metadata": {
+        "name": "cert-manager"
+      },
+      "spec": {
+        "source": {
+          "path": null,
+          "helm": {
+            "valueFiles": null
+          }
+        }
+      },
+      "status": {
+        "sync": {
+          "status": "Synced"
+        },
+        "health": {
+          "status": "Healthy"
+        },
+        "summary": {
+          "images": [
+            "quay.io/jetstack/cert-manager-cainjector:v1.21.2",
+            "quay.io/jetstack/cert-manager-controller:v1.21.2",
+            "quay.io/jetstack/cert-manager-webhook:v1.21.2"
+          ]
+        },
+        "operationState": {
+          "phase": "Succeeded",
+          "startedAt": "2026-11-05T15:12:10Z"
+        }
+      }
+    },
+    {
+      "metadata": {
+        "name": "homelab-diun"
+      },
+      "spec": {
+        "source": {
+          "path": "charts/yon-service",
+          "helm": {
+            "valueFiles": [
+              "../../platforms/yon/services/diun/service.yaml",
+              "../../platforms/yon/services/diun/local/values.yaml"
+            ]
+          }
+        }
+      },
+      "status": {
+        "sync": {
+          "status": "Synced"
+        },
+        "health": {
+          "status": "Healthy"
+        },
+        "summary": {
+          "images": [
+            "crazymax/diun@sha256:e324b793eb32dfb7f74d3a39421ebf090141caaadee69b8f78da63112408ee25"
+          ]
+        },
+        "operationState": {
+          "phase": "Succeeded",
+          "startedAt": "2026-11-08T15:32:03Z"
+        }
+      }
+    },
+    {
+      "metadata": {
+        "name": "homelab-media-jellyfin"
+      },
+      "spec": {
+        "source": {
+          "path": "charts/yon-service",
+          "helm": {
+            "valueFiles": [
+              "../../platforms/media/projects/media/services/jellyfin/service.yaml",
+              "../../platforms/media/projects/media/services/jellyfin/local/values.yaml"
+            ]
+          }
+        }
+      },
+      "status": {
+        "sync": {
+          "status": "Synced"
+        },
+        "health": {
+          "status": "Healthy"
+        },
+        "summary": {
+          "images": [
+            "jellyfin/jellyfin@sha256:bc9fa8e1462fffe3d8d4255fc62af478602641f4c0e5f4875fea8563d1189837"
+          ]
+        },
+        "operationState": {
+          "phase": "Succeeded",
+          "startedAt": "2026-11-09T15:24:41Z"
+        }
+      }
+    },
+    {
+      "metadata": {
+        "name": "homelab-project-media"
+      },
+      "spec": {
+        "source": {
+          "path": "charts/yon-project",
+          "helm": {
+            "valueFiles": [
+              "../../platforms/media/projects/media/project.yaml"
+            ]
+          }
+        }
+      },
+      "status": {
+        "sync": {
+          "status": "Synced"
+        },
+        "health": {
+          "status": "Healthy"
+        },
+        "summary": {
+          "images": null
+        },
+        "operationState": {
+          "phase": "Succeeded",
+          "startedAt": "2026-11-08T21:54:22Z"
+        }
+      }
+    }
+  ]
+}

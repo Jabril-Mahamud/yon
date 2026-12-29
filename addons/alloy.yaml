@@ -1,0 +1,284 @@
+# Ships pod logs, Kubernetes events and the host's journal to Loki. Loki on its
+# own stores nothing: something has to push.
+# Wave 5: after Loki (4), so the first pushes have somewhere to land.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  project: default
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: alloy
+    targetRevision: "1.13.1"
+    helm:
+      valuesObject:
+        serviceMonitor:
+          enabled: true
+        alloy:
+          # The binary's pages count against the limit: too tight and they are
+          # refaulted off the HDD-backed overlay on every read, starving the disk.
+          resources:
+            requests: { cpu: 50m, memory: 256Mi }
+            limits: { memory: 768Mi }
+          # Positions (pod logs, events, journal, files) survive restarts, so a
+          # new pod resumes where the last stopped: no gap, no duplicates.
+          storagePath: /var/lib/alloy/data
+          # OTLP gRPC for ingress-nginx's spans, on to Tempo with a tenant
+          extraPorts:
+            - { name: otlp-grpc, port: 4317, targetPort: 4317, protocol: TCP }
+          mounts:
+            extra:
+              - { name: data, mountPath: /var/lib/alloy }
+              - { name: journal, mountPath: /var/log/journal, readOnly: true }
+          configMap:
+            content: |
+              discovery.kubernetes "pods" {
+                role = "pod"
+                // The namespace's labels, for its yon.dev/platform
+                attach_metadata {
+                  namespace = true
+                }
+              }
+
+              discovery.relabel "pods" {
+                targets = discovery.kubernetes.pods.targets
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace"]
+                  target_label  = "namespace"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_name"]
+                  target_label  = "pod"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_container_name"]
+                  target_label  = "container"
+                }
+                // The workload, so a query outlives pod names: app.kubernetes.io/name,
+                // else the bare app label.
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_label_app"]
+                  regex         = "(.+)"
+                  target_label  = "app"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+                  regex         = "(.+)"
+                  target_label  = "app"
+                }
+                // The Loki tenant (loki.process "tenant"): the namespace's platform, else
+                // yon for YON's own namespaces.
+                rule {
+                  target_label = "platform"
+                  replacement  = "yon"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace_label_yon_dev_platform"]
+                  regex         = "(.+)"
+                  target_label  = "platform"
+                }
+                // A CronJob's runs share its name: <cronjob>-<scheduled minute>.
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_controller_kind", "__meta_kubernetes_pod_controller_name"]
+                  regex         = "Job;(.+)-[0-9]+"
+                  target_label  = "cronjob"
+                }
+              }
+
+              loki.source.kubernetes "pods" {
+                targets    = discovery.relabel.pods.output
+                forward_to = [loki.process.tenant.receiver]
+              }
+
+              loki.process "tenant" {
+                stage.tenant {
+                  label = "platform"
+                }
+                forward_to = [loki.write.default.receiver]
+              }
+
+              // Events live an hour in the API server; in Loki they last the retention.
+              // Positions sit in --storage.path (a hostPath), so a restart neither
+              // duplicates nor skips them.
+              loki.source.kubernetes_events "cluster" {
+                job_name   = "kubernetes-events"
+                log_format = "json"
+                forward_to = [loki.process.events.receiver]
+              }
+
+              // type (Normal/Warning) and the object's kind as labels: few values, and they
+              // are what a search starts from.
+              loki.process "events" {
+                stage.json {
+                  expressions = { type = "type", kind = "kind" }
+                }
+                stage.labels {
+                  values = { type = "", kind = "" }
+                }
+                forward_to = [loki.write.default.receiver]
+              }
+
+              // The host's journal (k3s, containerd, smartd,
+              // the kernel, the network uplink and DNS): what an agent needs when the
+              // cluster is the victim. Read from the last position on start, so an
+              // outage's entries arrive once k3s is back.
+              loki.source.journal "host" {
+                path          = "/var/log/journal"
+                max_age       = "12h"
+                relabel_rules = loki.relabel.journal.rules
+                labels        = { job = "host-journal" }
+                forward_to    = [loki.process.journal.receiver]
+              }
+
+              loki.relabel "journal" {
+                forward_to = []
+                // unit: the service that logged, else the unit systemd logged about
+                // ("Failed with result"), user units by their own name, kernel as kernel.
+                rule {
+                  source_labels = ["__journal__systemd_unit"]
+                  target_label  = "unit"
+                }
+                rule {
+                  source_labels = ["__journal_unit"]
+                  regex         = "(.+)"
+                  target_label  = "unit"
+                }
+                rule {
+                  source_labels = ["__journal__systemd_user_unit"]
+                  regex         = "(.+\\.(service|timer))"
+                  target_label  = "unit"
+                }
+                rule {
+                  source_labels = ["__journal_user_unit"]
+                  regex         = "(.+)"
+                  target_label  = "unit"
+                }
+                rule {
+                  source_labels = ["__journal__transport"]
+                  regex         = "kernel"
+                  target_label  = "unit"
+                  replacement   = "kernel"
+                }
+                rule {
+                  source_labels = ["__journal_priority"]
+                  target_label  = "priority"
+                }
+                // service_name and level: without them every journal stream is
+                // "host-journal" at level unknown, so Drilldown never lists k3s etc.
+                rule {
+                  source_labels = ["unit"]
+                  regex         = "(.+?)(\\.(service|timer))?"
+                  target_label  = "service_name"
+                }
+                rule {
+                  source_labels = ["priority"]
+                  regex         = "[0-3]"
+                  target_label  = "level"
+                  replacement   = "error"
+                }
+                rule {
+                  source_labels = ["priority"]
+                  regex         = "4"
+                  target_label  = "level"
+                  replacement   = "warn"
+                }
+                rule {
+                  source_labels = ["priority"]
+                  regex         = "[56]"
+                  target_label  = "level"
+                  replacement   = "info"
+                }
+                rule {
+                  source_labels = ["priority"]
+                  regex         = "7"
+                  target_label  = "level"
+                  replacement   = "debug"
+                }
+                // Everything from the units the platform runs on, warnings and worse from
+                // the rest of the desktop. An entry without labels is dropped.
+                rule {
+                  source_labels = ["unit", "priority"]
+                  separator     = ";"
+                  regex         = "(k3s|containerd|NetworkManager|wpa_supplicant|systemd-resolved|smartd|systemd-coredump@.*)\\.(service|timer);.*|.*;[0-4]"
+                  action        = "keep"
+                }
+              }
+
+              loki.process "journal" {
+                // ufw logs every blocked LAN packet as a kernel warning
+                stage.drop {
+                  expression = "UFW BLOCK"
+                }
+                // NetworkManager narrates every pod veth and bridge; keep the
+                // uplink: connectivity state (CONNECTED_SITE = no internet),
+                // Wi-Fi association, DHCP leases.
+                stage.match {
+                  selector = "{unit=\"NetworkManager.service\"} |~ \"veth|cni0|flannel|docker0|br-[0-9a-f]|Veth|Bridge\""
+                  action   = "drop"
+                }
+                forward_to = [loki.write.default.receiver]
+              }
+
+              // ingress-nginx's spans (it can't send headers): Tempo takes nothing without
+              // a tenant, and every platform's requests cross the ingress, so they are YON's.
+              otelcol.receiver.otlp "ingress" {
+                grpc {
+                  endpoint = "0.0.0.0:4317"
+                }
+                output {
+                  traces = [otelcol.exporter.otlp.tempo_yon.input]
+                }
+              }
+
+              otelcol.exporter.otlp "tempo_yon" {
+                client {
+                  endpoint = "tempo.tempo.svc:4317"
+                  headers  = { "X-Scope-OrgID" = "yon" }
+                  tls {
+                    insecure = true
+                  }
+                }
+              }
+
+              loki.write "default" {
+                endpoint {
+                  url = "http://loki-gateway.loki.svc/loki/api/v1/push"
+                  // Events and the host's journal are YON's (a pod's line carries its platform's).
+                  // shortcut: a platform's own Kubernetes events stay in yon; split them by the
+                  // involved object's namespace when a platform's people need them.
+                  tenant_id = "yon"
+                }
+              }
+        # ponytail: one replica tailing every pod through the API server and
+        # reading this node's journal. Each DaemonSet pod would tail all pods and
+        # duplicate every line; on a multi-node cluster switch to a DaemonSet
+        # reading /var/log/pods and the journal with a node filter, and keep
+        # events on one replica.
+        # Host paths: the journal to read, a directory for positions.
+        # OrCreate: Kind's nodes may have no journal.
+        controller:
+          type: deployment
+          replicas: 1
+          # Two pods would share the positions directory during a rollout: stop
+          # the old one first. Not type Recreate: the live Deployment keeps the
+          # API server's rollingUpdate defaults, and server-side apply can't
+          # drop them, so Recreate is rejected.
+          updateStrategy:
+            type: RollingUpdate
+            rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+          volumes:
+            extra:
+              - { name: data, hostPath: { path: /var/lib/alloy, type: DirectoryOrCreate } }
+              - { name: journal, hostPath: { path: /var/log/journal, type: DirectoryOrCreate } }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: alloy
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

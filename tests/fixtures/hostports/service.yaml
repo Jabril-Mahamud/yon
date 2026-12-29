@@ -1,0 +1,15 @@
+# On the host's network, with the grants project-guard asks for (a DNS server).
+service:
+  name: hostports
+  privileged: true
+  hostPorts: ["53"]
+  ports:
+    - name: dns
+      port: 53
+  pod:
+    hostNetwork: true
+  deployment:
+    containers:
+      app:
+        securityContext:
+          capabilities: { add: [NET_ADMIN] }

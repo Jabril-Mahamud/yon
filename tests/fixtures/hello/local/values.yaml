@@ -1,0 +1,10 @@
+service:
+  endpoints:
+    internal:
+      hosts:
+        - hello.yon.localhost:8080
+  deployment:
+    containers:
+      app:
+        image:
+          ref: yon-hello:local

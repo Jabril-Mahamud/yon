@@ -1,0 +1,37 @@
+# Project guard (addons/project-guard.yaml): server-side dry-run runs the
+# admission policy without creating anything. Denials grep for the policy name
+# so a pod rejected for another reason (quota, LimitRange) doesn't pass.
+# team-alpha has no host grants; team-beta has hostPaths: [/tmp].
+apiVersion: kuttl.dev/v1beta1
+kind: TestAssert
+commands:
+  - script: |
+      set -e
+      pod() { # namespace hostPath-or-empty privileged(true/false) -> dry-run output
+        VOL=''; MNT=''
+        if [ -n "$2" ]; then
+          VOL="volumes: [{name: h, hostPath: {path: $2}}]"
+          MNT="volumeMounts: [{name: h, mountPath: /h}]"
+        fi
+        kubectl apply --dry-run=server -f - 2>&1 <<YAML || true
+      apiVersion: v1
+      kind: Pod
+      metadata: {name: guard-probe, namespace: $1}
+      spec:
+        containers:
+          - name: c
+            image: busybox
+            securityContext: {privileged: $3}
+            $MNT
+        $VOL
+      YAML
+      }
+      allowed() { pod "$@" | grep -q "created (server dry run)"; }
+      denied() { pod "$@" | grep -q yon-project-guard; }
+      # The probe itself is admissible, so the denials below are the guard's doing
+      allowed team-alpha '' false
+      denied team-alpha /tmp false
+      allowed team-beta /tmp/x false
+      denied team-beta /etc false
+      denied team-beta /tmpfoo false
+      denied team-beta '' true

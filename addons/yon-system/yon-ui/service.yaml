@@ -1,0 +1,69 @@
+# yon-ui: `yon serve` behind oauth2-proxy.
+# A platform service of YON's own platform: on k3s the homelab-services
+# ApplicationSet renders it, and YON deploys it with `yon add` like any app
+# (clusters/k3s/addons/yon-release.yaml). Kind's addons/yon-system/yon-ui.yaml
+# renders this same file with addons/yon-system/yon-ui/local/values.yaml.
+# RBAC stays YON's (addons/yon-system/yon-ui/rbac): cluster-wide reads.
+service:
+  name: yon-ui
+  # Only the proxy is reachable: the API listens on 127.0.0.1 and trusts the
+  # proxy's X-Forwarded-* headers.
+  ports:
+    - name: oauth
+      port: 4180
+  pod:
+    serviceAccountName: yon-ui
+  deployment:
+    containers:
+      api:
+        args: [serve, --addr, 127.0.0.1:8081]
+        # A port is declared so the chart doesn't hand this container the
+        # proxy's; nothing routes to it.
+        ports:
+          - name: api
+            containerPort: 8081
+        # Default tcp probes hit the pod IP, but the API is loopback-only.
+        readinessProbe:
+          exec:
+            command: [bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8081"]
+        livenessProbe:
+          exec:
+            command: [bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8081"]
+      proxy:
+        args:
+          - --provider=keycloak-oidc
+          - --http-address=0.0.0.0:4180
+          - --upstream=http://127.0.0.1:8081
+          # No reverse-proxy flag: it trusts X-Forwarded-* from any IP. The redirect
+          # URL is pinned (local/values.yaml), so the proxy needs no forwarded host.
+          - --email-domain=*
+          - --skip-provider-button=true
+          - --pass-user-headers=true
+          - --oidc-groups-claim=groups
+          # The YON CA: cert-manager writes it into the Ingress cert's secret.
+          - --provider-ca-file=/etc/yon-ca/ca.crt
+          # Scripts (tests/e2e/yon-ui) send a Keycloak id_token from the
+          # kubernetes client instead of a browser login.
+          - --skip-jwt-bearer-tokens=true
+          - --extra-jwt-issuers=$(OIDC_ISSUER)=kubernetes
+        ports:
+          - name: oauth
+            containerPort: 4180
+        volumeMounts:
+          - name: ca
+            mountPath: /etc/yon-ca
+            readOnly: true
+  volumes:
+    ca:
+      secret:
+        secretName: yon-ui-tls
+        # The Ingress below makes it: required, a first sync waits on itself
+        optional: true
+        items:
+          - { key: ca.crt, path: ca.crt }
+  # auth: true gives the Keycloak client (scripts/app-clients.sh) and OIDC_* env.
+  # app-clients.sh writes the cookie secret too (OAUTH2_PROXY_COOKIE_SECRET listed).
+  auth: true
+  secrets:
+    - OIDC_CLIENT_SECRET
+    - OAUTH2_PROXY_COOKIE_SECRET

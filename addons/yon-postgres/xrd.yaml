@@ -1,0 +1,36 @@
+# The Postgres API services use: a namespaced YonPostgres claim with a
+# database name, creds written to a Secret next to it. Which Postgres backs it
+# is the Composition's business (CNPG via provider-sql today, RDS in the cloud).
+apiVersion: apiextensions.crossplane.io/v1
+kind: CompositeResourceDefinition
+metadata:
+  name: xyonpostgres.yon.dev
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+spec:
+  group: yon.dev
+  names:
+    kind: XYonPostgres
+    plural: xyonpostgres
+  claimNames:
+    kind: YonPostgres
+    plural: yonpostgres
+  # The chart's PG* env reads these keys from <service>-db.
+  connectionSecretKeys: [endpoint, port, username, password]
+  defaultCompositionRef:
+    name: yon-postgres-cnpg
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [databaseName]
+              properties:
+                databaseName:
+                  type: string
+                  description: Database and role name. Cluster-wide, so projects get a prefix (yon.id).

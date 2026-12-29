@@ -1,0 +1,234 @@
+# Alerts for the platform itself: the telemetry stack watching itself, the
+# controllers everything else relies on, and failure shapes common to every
+# workload. Warning and critical reach Discord on k3s
+# (clusters/k3s/addons/alertmanager-discord.yaml); Prometheus and Alertmanager
+# are in turn watched from Grafana (clusters/k3s/addons/platform-grafana-alerts.yaml).
+# Every summary says where the evidence is: docs/agents/debugging-platform.md.
+# Wave 5: after kube-prometheus-stack (4) installs the CRD.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: yon-platform
+  namespace: monitoring
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  groups:
+    # Who watches the watchers. absent(up == 1) also fires when the target is
+    # gone altogether (pod deleted, Service empty), which TargetDown misses.
+    - name: yon.watchers
+      rules:
+        - alert: LokiDown
+          expr: absent(up{namespace="loki"} == 1)
+          for: 10m
+          labels: { severity: critical }
+          annotations:
+            summary: Loki is not up; logs and events are buffered in Alloy, then dropped.
+            description: kubectl -n loki get pods; kubectl -n loki describe pod -l app.kubernetes.io/name=loki; kubectl -n loki logs sts/loki --previous
+        - alert: AlloyDown
+          expr: absent(up{namespace="alloy"} == 1)
+          for: 10m
+          labels: { severity: critical }
+          annotations:
+            summary: Alloy is not up; no pod logs, events or host journal reach Loki.
+            description: kubectl -n alloy get pods; kubectl -n alloy logs deploy/alloy --previous
+        - alert: AlloyDroppingLogs
+          expr: sum(increase(loki_write_dropped_entries_total{namespace="alloy"}[15m])) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: Alloy dropped {{ $value | humanize }} log entries in 15m (Loki rejected or unreachable).
+            description: kubectl -n alloy logs deploy/alloy --since=30m | grep -i 'error\|drop'
+        - alert: LokiIngestStalled
+          expr: sum(rate(loki_distributor_lines_received_total[15m])) == 0
+          for: 15m
+          labels: { severity: critical }
+          annotations:
+            summary: Loki received no log lines in 15m although it is up (Alloy stuck or pushing elsewhere).
+            description: kubectl -n alloy logs deploy/alloy --since=30m
+        - alert: TempoDown
+          expr: absent(up{namespace="tempo"} == 1)
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: Tempo is not up; traces are being lost.
+            description: kubectl -n tempo get pods; kubectl -n tempo logs sts/tempo --previous
+        - alert: GrafanaDown
+          expr: absent(up{job="kube-prometheus-stack-grafana"} == 1)
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: Grafana is not up; its alerts (host journal, the Prometheus/Alertmanager watch) are not evaluated.
+            description: kubectl -n monitoring logs deploy/kube-prometheus-stack-grafana -c grafana --previous
+        # Alertmanager can't announce its own death: Grafana does (see header).
+        # Here so the record is in Prometheus' ALERTS history.
+        - alert: AlertmanagerDown
+          expr: absent(up{job="kube-prometheus-stack-alertmanager"} == 1)
+          for: 10m
+          labels: { severity: critical }
+          annotations:
+            summary: Alertmanager is not up; Prometheus alerts are not delivered.
+            description: kubectl -n monitoring get pods -l app.kubernetes.io/name=alertmanager; kubectl -n monitoring logs sts/alertmanager-kube-prometheus-stack-alertmanager --previous
+
+    - name: yon.platform
+      rules:
+        - alert: ArgoAppOutOfSync
+          expr: max by (name, project, sync_status) (argocd_app_info{sync_status!="Synced"}) == 1
+          for: 30m
+          labels: { severity: warning }
+          annotations:
+            summary: ArgoCD app {{ $labels.name }} has been {{ $labels.sync_status }} for 30m.
+            description: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.conditions}{.status.operationState.message}'; events {job="kubernetes-events", kind="Application"} |= "{{ $labels.name }}"
+        # Every app at once means ArgoCD can't read git (2026-12-10: the repo PAT
+        # expired, 39 apps went Unknown and nothing posted). Critical, so it
+        # reaches Discord; alertmanager-discord mutes the per-app ArgoAppOutOfSync.
+        - alert: ArgoRepoUnreachable
+          expr: count(argocd_app_info{sync_status="Unknown"}) >= 3
+          for: 15m
+          labels: { severity: critical }
+          annotations:
+            summary: '{{ $value }} ArgoCD apps cannot compare with git: repo credentials or GitHub.'
+            description: kubectl -n argocd get applications -o jsonpath='{range .items[*]}{.status.conditions[0].message}{"\n"}{end}' | sort | uniq -c; gotcha 17 (yon-repo-creds from $YON_HOME/github-token)
+        - alert: ArgoAppUnhealthy
+          expr: max by (name, project, health_status) (argocd_app_info{health_status!~"Healthy|Progressing"}) == 1
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: ArgoCD app {{ $labels.name }} is {{ $labels.health_status }}.
+            description: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{range .status.resources[?(@.health.status!="Healthy")]}{.kind}/{.name} {.health.message}{"\n"}{end}'
+        - alert: ArgoAppSyncFailed
+          # A new series (first failure of an app) has no earlier sample for
+          # increase() to compare with: the unless arm catches it.
+          expr: |
+            (sum by (name, phase) (argocd_app_sync_total{phase=~"Error|Failed"})
+              - sum by (name, phase) (argocd_app_sync_total{phase=~"Error|Failed"} offset 15m)) > 0
+            or (sum by (name, phase) (argocd_app_sync_total{phase=~"Error|Failed"})
+              unless sum by (name, phase) (argocd_app_sync_total{phase=~"Error|Failed"} offset 15m))
+              and on () count(up offset 15m) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: ArgoCD sync of {{ $labels.name }} ended {{ $labels.phase }}.
+            description: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}'; Loki {namespace="argocd", container="application-controller"} |= "{{ $labels.name }}" |~ "(?i)error|fail"
+        # A denial seen in production: 11 retries inside one scrape, so the
+        # series was born at 11 and increase() saw nothing.
+        - alert: ProjectGuardDenied
+          expr: |
+            (sum by (policy) (apiserver_validating_admission_policy_check_total{job="apiserver", enforcement_action="deny"})
+              - sum by (policy) (apiserver_validating_admission_policy_check_total{job="apiserver", enforcement_action="deny"} offset 15m)) > 0
+            or (sum by (policy) (apiserver_validating_admission_policy_check_total{job="apiserver", enforcement_action="deny"})
+              unless sum by (policy) (apiserver_validating_admission_policy_check_total{job="apiserver", enforcement_action="deny"} offset 15m))
+              and on () count(up offset 15m) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: Admission policy {{ $labels.policy }} denied {{ $value }} request(s) in 15m.
+            description: Which pod and why, in Loki {job="kubernetes-events", type="Warning"} |= "{{ $labels.policy }}" (ReplicaSet/Job FailedCreate events)
+        - alert: CertificateNotReady
+          expr: max by (exported_namespace, name) (certmanager_certificate_ready_status{condition="False"}) == 1
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: Certificate {{ $labels.exported_namespace }}/{{ $labels.name }} is not Ready.
+            description: kubectl -n {{ $labels.exported_namespace }} describe certificate {{ $labels.name }}; kubectl -n {{ $labels.exported_namespace }} get certificaterequest
+        - alert: CertificateExpiringSoon
+          expr: min by (exported_namespace, name) (certmanager_certificate_expiration_timestamp_seconds) - time() < 7 * 86400
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: Certificate {{ $labels.exported_namespace }}/{{ $labels.name }} expires within 7 days and has not renewed.
+            description: kubectl -n {{ $labels.exported_namespace }} describe certificate {{ $labels.name }}; Loki {namespace="cert-manager"} |= "{{ $labels.name }}"
+        - alert: ExternalSecretNotReady
+          expr: max by (namespace, name) (externalsecret_status_condition{condition="Ready", status="False"}) == 1
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: ExternalSecret {{ $labels.namespace }}/{{ $labels.name }} is not syncing (its pods keep the last Secret, or can't start).
+            description: kubectl -n {{ $labels.namespace }} describe externalsecret {{ $labels.name }}; source keys live in namespace yon-secrets
+        - alert: CrossplaneResourceNotReady
+          expr: |
+            sum by (gvk) (crossplane_managed_resource_exists) - sum by (gvk) (crossplane_managed_resource_ready) > 0
+            or sum by (gvk) (crossplane_managed_resource_exists) - sum by (gvk) (crossplane_managed_resource_synced) > 0
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ $value }} provider-sql {{ $labels.gvk }} resource(s) not Ready or not Synced (database, role or grant not applied).'
+            description: kubectl get managed -o wide | grep -v 'True.*True'; events {job="kubernetes-events", type="Warning"} |~ "CannotCreateExternalResource|CannotObserveExternalResource|CannotUpdateExternalResource"
+        - alert: PostgresDown
+          expr: absent(cnpg_collector_up{namespace="platform-db"} == 1)
+          for: 10m
+          labels: { severity: critical }
+          annotations:
+            summary: yon-pg (CNPG, platform-db) is not up; Keycloak and every service database are down.
+            description: kubectl -n platform-db get cluster yon-pg; kubectl -n platform-db logs yon-pg-1 --previous
+        - alert: CoreDNSDown
+          expr: absent(up{job="coredns"} == 1)
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: CoreDNS is not up; in-cluster name resolution fails.
+            description: kubectl -n kube-system logs deploy/coredns --previous; kubectl -n kube-system get cm coredns coredns-custom -o yaml
+        - alert: CoreDNSServfails
+          expr: sum(rate(coredns_dns_responses_total{rcode="SERVFAIL"}[10m])) / sum(rate(coredns_dns_responses_total[10m])) > 0.2
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ $value | humanizePercentage }} of DNS answers are SERVFAIL (upstream resolver or a rewrite broken).'
+            description: Loki {namespace="kube-system", container="coredns"} |~ "SERVFAIL|error"
+        - alert: IngressNginxDown
+          expr: absent(up{job="ingress-nginx-controller-metrics"} == 1)
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: ingress-nginx is not up; every *.home and *.yon.localhost host is unreachable.
+            description: kubectl -n ingress-nginx logs deploy/ingress-nginx-controller --previous
+
+    # The shapes every workload fails in, so a project only adds what is its own.
+    - name: yon.workloads
+      rules:
+        - alert: ContainerOOMKilled
+          expr: |
+            max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}) == 1
+            and on (namespace, pod, container) increase(kube_pod_container_status_restarts_total[15m]) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ $labels.namespace }}/{{ $labels.pod }} container {{ $labels.container }} was OOMKilled.'
+            description: Limit vs use, Prometheus container_memory_working_set_bytes{namespace="{{ $labels.namespace }}", container="{{ $labels.container }}"}; last lines Loki {namespace="{{ $labels.namespace }}", pod="{{ $labels.pod }}", container="{{ $labels.container }}"}
+        # Not by reason: a pull flips between ErrImagePull and ImagePullBackOff,
+        # and each flip would restart the for: timer.
+        - alert: ContainerCannotStart
+          expr: max by (namespace, pod, container) (kube_pod_container_status_waiting_reason{reason=~"ImagePullBackOff|ErrImagePull|InvalidImageName|CreateContainerConfigError|CreateContainerError|RunContainerError"}) == 1
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ $labels.namespace }}/{{ $labels.pod }} container {{ $labels.container }} cannot start (image pull or container config error).'
+            description: kubectl -n {{ $labels.namespace }} describe pod {{ $labels.pod }}; events {job="kubernetes-events", namespace="{{ $labels.namespace }}"} |= "{{ $labels.pod }}". Images from localhost:5001 come from the registry addon (namespace registry)
+        - alert: PodStuckPending
+          expr: max by (namespace, pod) (kube_pod_status_phase{phase="Pending"}) == 1
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: '{{ $labels.namespace }}/{{ $labels.pod }} has been Pending 15m (unschedulable, quota, or a volume that will not mount).'
+            description: events {job="kubernetes-events", namespace="{{ $labels.namespace }}"} |= "{{ $labels.pod }}" |~ "FailedScheduling|FailedMount|FailedAttachVolume|FailedCreate"
+        # A day and a bit without a success means runs fail, or never start (k3s
+        # down at the scheduled time, the CronJob suspended, a missed startingDeadline).
+        - alert: CronJobNoRecentSuccess
+          # Quiet while the CronJob's failed Job is still there: KubeJobFailed
+          # already alerts on it, and both posted to Discord for ~24h per failure.
+          # Only once a run came due since the last success (scheduled after it, or a
+          # due time skipped): a monthly job is otherwise "overdue" 26h after each run.
+          expr: |
+            (
+              (time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time) > 26 * 3600)
+                and on (namespace, cronjob) (
+                  max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time)
+                    > on (namespace, cronjob) max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)
+                  or max by (namespace, cronjob) (kube_cronjob_next_schedule_time) < time())
+              or (time() - max by (namespace, cronjob) (kube_cronjob_created) > 26 * 3600
+                unless on (namespace, cronjob) kube_cronjob_status_last_successful_time)
+            )
+            unless on (namespace, cronjob) label_replace(
+              max by (namespace, owner_name) (kube_job_owner{owner_kind="CronJob"} * on (namespace, job_name) group_left () (kube_job_status_failed > 0)),
+              "cronjob", "$1", "owner_name", "(.*)")
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} has not succeeded in over 26h.
+            description: kubectl -n {{ $labels.namespace }} get cronjob,jobs; Loki {namespace="{{ $labels.namespace }}", cronjob="{{ $labels.cronjob }}"}; events {job="kubernetes-events", namespace="{{ $labels.namespace }}"} |= "{{ $labels.cronjob }}"

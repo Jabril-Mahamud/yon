@@ -1,0 +1,47 @@
+{{- if .Values.argoProject }}
+{{- $name := include "project.name" . }}
+# One ArgoCD project per project: the UI groups the project's apps under it, and
+# they can only deploy YON charts into this namespace. The project app itself
+# stays in default (it creates this project, and the namespace).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ $name }}
+  namespace: argocd
+  labels:
+    {{- include "project.labels" . | nindent 4 }}
+spec:
+  description: {{ $name }} project
+  sourceRepos:
+    {{- toYaml .Values.sourceRepos | nindent 4 }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: {{ $name }}
+  # Services are namespaced only (Deployment, Ingress, YonPostgres claim, ExternalSecret)
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  {{- with .Values.platform }}
+  # The platform's Keycloak groups (flat names: the groups claim has no paths).
+  # shortcut: per project, which is per platform while each platform has one
+  # project; render one AppProject per platform when a platform gets a second.
+  roles:
+    - name: admin
+      groups: [{{ . }}-admin]
+      policies:
+        - p, proj:{{ $name }}:admin, applications, *, {{ $name }}/*, allow
+        - p, proj:{{ $name }}:admin, logs, get, {{ $name }}/*, allow
+    - name: member
+      groups: [{{ . }}-member]
+      policies:
+        - p, proj:{{ $name }}:member, applications, get, {{ $name }}/*, allow
+        - p, proj:{{ $name }}:member, applications, sync, {{ $name }}/*, allow
+        - p, proj:{{ $name }}:member, applications, action/*, {{ $name }}/*, allow
+        - p, proj:{{ $name }}:member, logs, get, {{ $name }}/*, allow
+    - name: viewer
+      groups: [{{ . }}-viewer]
+      policies:
+        - p, proj:{{ $name }}:viewer, applications, get, {{ $name }}/*, allow
+  {{- end }}
+{{- end }}
