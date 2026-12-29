@@ -681,3 +681,17 @@ func TestCreateProject(t *testing.T) {
 		t.Errorf("Job argv lacks %s: %s", want, f.created[0])
 	}
 }
+
+// Problem: Kubernetes expands $(VAR) in a container's env and command, so a build
+// arg of $(GH_TOKEN) became the Job's push token, in a build the deployer controls.
+// Fix: jobSpec doubles every $ that came from a request.
+func TestJobSpecKeepsDollarsLiteral(t *testing.T) {
+	argv := []string{"yon", "add", "--build-arg", "X=$(GH_TOKEN)"}
+	spec := (&Server{}).jobSpec("deploy-1", "1", "web", "", argv, nil, "sam")
+	b, _ := json.Marshal(spec["spec"])
+	for _, want := range []string{`"X=$$(GH_TOKEN)"`} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("Job lacks %s:\n%s", want, b)
+		}
+	}
+}
