@@ -62,11 +62,9 @@ grep_check "users and groups get an oidc: prefix (can't collide with system:)" \
 grep_check "CA is written before the auth config that embeds it" \
   '.' <(awk '/ca\/ca\.crt" \]/ {ca=NR} /AuthenticationConfiguration/ {auth=NR} END {if (ca && auth && ca < auth) print "ordered"}' scripts/kind-up.sh)
 
-# The YON repo is private: ArgoCD needs repo-creds before the root app syncs.
+# A private YON repo needs repo-creds before the root app syncs (tests/fork.sh runs both cases).
 grep_check "kind-up writes an ArgoCD repo-creds secret" \
   'argocd\.argoproj\.io/secret-type: repo-creds' scripts/kind-up.sh
-grep_check "repo-creds cover every repo under the GitHub account" \
-  'url: https://github\.com/Jabril-Mahamud$' scripts/kind-up.sh
 grep_check "token is read from \$YON_HOME/github-token" \
   '\$YON_HOME/github-token' scripts/kind-up.sh
 grep_check "repo-creds are applied before the root app" \

@@ -22,16 +22,22 @@ It runs in three places: a Kind sandbox on your machine, one cloud VM ([Cloud](#
 Needs Docker, kind, kubectl, helm, Go and [mise](https://mise.jdx.dev/) (`mise install` once for railpack, kuttl and kubeconform).
 
 ```bash
+# Fork this repo and clone your fork: YON commits each deploy to it, and ArgoCD reads it.
+# A fork of a public repo is public. For a private copy, save a read-only token too (below).
+scripts/use-fork.sh && git commit -am "chore: use my fork" && git push origin main
 go build -o bin/yon ./cmd/yon/
-# ArgoCD reads this (private) repo with a fine-grained PAT: only this repo, Contents read-only
-# (https://github.com/settings/personal-access-tokens/new). Input is hidden:
-(umask 077; mkdir -p ~/.config/yon && read -rsp 'token: ' T && printf %s "$T" > ~/.config/yon/github-token)
 yon up                    # bring up the platform on the target cluster (`--target kind`, `k3s` or `cloud`; sticky)
 yon new <name>            # scaffold a FastAPI + Next.js + Postgres app and deploy it
 yon add <repo>            # deploy any repo or GitHub starter, Dockerfile optional
 yon status [service]      # services per env: sync, health, tag, URL, attention flags (+ pods)
 yon project create <name> # isolated namespace + kubeconfig (Keycloak login)
 yon down                  # Kind sandbox: delete the cluster (refuses on k3s)
+```
+
+If your copy is private, ArgoCD needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new) (only that repo, Contents read-only) before `yon up`. Input is hidden:
+
+```bash
+(umask 077; mkdir -p ~/.config/yon && read -rsp 'token: ' T && printf %s "$T" > ~/.config/yon/github-token)
 ```
 
 Day two, all of it git commits to `main` that ArgoCD syncs:

@@ -4,7 +4,7 @@
 
 ## Fresh VM
 
-You need: a domain whose DNS you control, a Tailscale account (your machine already on the tailnet), a VM provider account, and a GitHub token that reads the YON repo.
+You need: a domain whose DNS you control, a Tailscale account (your machine already on the tailnet), and a VM provider account. A private YON repo also needs a GitHub token that reads it.
 
 1. **Settings** (on your machine, never in git). Use a `YON_HOME` of its own, so the homelab target stays as it is:
    ```sh
@@ -12,7 +12,7 @@ You need: a domain whose DNS you control, a Tailscale account (your machine alre
    mkdir -p $YON_HOME && cd $YON_HOME
    echo <domain> > domain; echo <platform> > platform; echo ops@<domain> > acme-email
    echo letsencrypt-staging > acme-issuer        # first bring-up: no rate limits, untrusted certs
-   (umask 077; read -rsp 'read token: ' T; printf %s "$T" > github-token)        # Contents read-only, YON repo
+   (umask 077; read -rsp 'read token: ' T; printf %s "$T" > github-token)        # only for a private YON repo: Contents read-only
    (umask 077; read -rsp 'push token: ' T; printf %s "$T" > github-push-token)   # optional: deploys from the UI
    # Tailscale admin > Settings > Keys: one-off (not reusable), expires in 1h: create the VM within the hour. It lands in the VM's user data.
    (umask 077; read -rsp 'tailscale key: ' T; printf %s "$T" > tailscale-authkey)
