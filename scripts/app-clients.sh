@@ -135,6 +135,9 @@ client() { # service-dir
   jq -nc --arg s "$secret" --arg c "$cookie" \
     '{stringData: ({OIDC_CLIENT_SECRET: $s} + (if $c == "" then {} else {OAUTH2_PROXY_COOKIE_SECRET: $c} end))}' |
     "${KC[@]}" -n yon-secrets patch secret "$id-secrets" --type merge --patch-file /dev/stdin >/dev/null
+  # A failed ExternalSecret waits up to 5 min before it looks again: any change to it is a retry now
+  "${KC[@]}" annotate externalsecret -A --field-selector "metadata.name=$id-secrets" \
+    "yon.dev/synced-at=$(date +%s)" --overwrite >/dev/null 2>&1 || true
 
   # Ingress hosts: drop Kind's :8080 (the browser comes in on 443)
   vals=("$dir"/*/values.yaml)
