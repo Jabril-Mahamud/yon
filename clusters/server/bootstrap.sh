@@ -52,4 +52,6 @@ if [ -n "$CA_B64" ]; then
   base64 -d <<<"$CA_B64" > "$CONF/yon-ca.crt"
   echo "  - \"oidc-ca-file=$CONF/yon-ca.crt\"" >> "$CONF/config.yaml"
 fi
+# A minimal Ubuntu ships none, and Kubernetes then refuses every CronJob with a timeZone
+[ -e /usr/share/zoneinfo/Etc/UTC ] || { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq tzdata; }
 curl -sfL https://get.k3s.io | sh -
