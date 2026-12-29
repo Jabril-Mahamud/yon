@@ -28,10 +28,10 @@ Words with a meaning already fixed but nothing shipped behind them yet. Don't re
 | Term | What it will be | Where it will live | Example |
 |---|---|---|---|
 | **Pipeline** | How a service gets from a commit to running: build, test, push the image, deploy, promote. A GitHub Actions workflow in the app's own repo; YON shows its runs. | `.github/workflows/` in the app repo | build → deploy dev → promote prod |
-| **Add-on** | Infrastructure installed into a platform for its own projects to use (a queue, a cache, an operator that only watches that platform), and the platform's own dashboards, alerts and RBAC. Namespaced only: anything cluster-wide belongs to YON. On k3s each `addons/` folder is one app, `homelab-addons-<platform>`. | `platforms/<platform>/addons/` | a shared Redis for one platform |
+| **Add-on** | Infrastructure installed into a platform for its own projects to use (a queue, a cache, an operator that only watches that platform), and the platform's own dashboards, alerts and RBAC. Namespaced only: anything cluster-wide belongs to YON. On k3s each `addons/` folder is one app. | `platforms/<platform>/addons/` | a shared Redis for one platform |
 | **Connection** | A service's declared dependency on a service in another project of the same platform. YON turns it into a network policy that allows exactly that traffic. | `connects:` in `service.yaml` | `shop/web` → `blog/api` |
 | **platform.yaml** | A platform's own file (members, budget, domain). Today a platform is just its `platforms/<platform>/` folder. | `platforms/<platform>/platform.yaml` | |
-| **Business platform** | A platform for a business, in its own AWS account (own VPC, cluster, RDS, ECR, secrets, telemetry, Keycloak realm). The account is the isolation boundary ([ADR 0003](docs/adr/0003-business-tenancy.md)). The operator's own platforms stay shared on the homelab. | its own private repo | |
+| **Business platform** | A platform for a business, in its own AWS account (own VPC, cluster, RDS, ECR, secrets, telemetry, Keycloak realm). The account is the isolation boundary ([ADR 0003](docs/adr/0003-business-tenancy.md)). The operator's own platforms stay shared on one cluster. | its own private repo | |
 
 ## Roles
 
@@ -42,7 +42,7 @@ Words with a meaning already fixed but nothing shipped behind them yet. Don't re
 | Platform member | Deploy and configure services in the platform's projects; edit its dashboards and alerts. |
 | Platform viewer | Read everything in the platform, change nothing. |
 
-The same roles apply everywhere: the YON UI and API, ArgoCD, Kubernetes RBAC and Grafana. Roles come from Keycloak groups. Today only two exist: `yon-admins`, and one group per project (`edit` in its namespace); the platform roles are planned (ADR 0001).
+The same roles apply everywhere: the YON UI and API, ArgoCD, Kubernetes RBAC and Grafana. Roles come from Keycloak groups. The groups are `yon-admins`, `<platform>-admin`, `<platform>-member` and `<platform>-viewer`, plus one per project (`edit` in its namespace only). Grafana needs a group-to-organisation mapping per install. Managing members, budgets and domains from the UI is planned (ADR 0001).
 
 ## Words we don't use
 

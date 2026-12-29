@@ -141,9 +141,10 @@ One identity for everything: Keycloak at `https://keycloak.yon.localhost` (realm
 | Group | kubectl | ArgoCD (`https://argocd.yon.localhost`) | Grafana (`https://grafana.yon.localhost`) |
 |:--|:--|:--|:--|
 | `yon-admins` | cluster-admin | admin | Admin |
-| `<project>` (e.g. `team-alpha`) | `edit` in that namespace | read-only | Viewer |
+| `<platform>-admin`, `-member`, `-viewer` | `admin`, `edit`, `view` in the platform's projects | that platform's apps, where its projects have an AppProject (`argoProject`) | signs in, sees nothing until the install maps the group to an organisation |
+| `<project>` (e.g. `team-alpha`) | `edit` in that namespace | nothing | no access |
 
-Add someone to a team by adding them to the Keycloak group; nothing in the cluster changes.
+Add someone to a team by adding them to the Keycloak group (create a platform's groups in the Keycloak console first; the sandbox has only the two `team-*` ones). Nothing in the cluster changes.
 
 There are three different passwords, one per login:
 

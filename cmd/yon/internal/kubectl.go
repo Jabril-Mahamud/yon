@@ -2,6 +2,7 @@ package internal
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,28 +31,26 @@ func KubectlStdin(stdin []byte, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-// CreateSecret writes (or overwrites) the source Secret the chart's
-// ExternalSecret reads from. Rendered client-side then applied, so rerunning
-// yon add rotates values instead of failing on "already exists".
-// Values go in on stdin, not argv, so they don't show up in ps.
-func CreateSecret(name string, keys, values []string) error {
-	var env strings.Builder
-	for i, k := range keys {
-		fmt.Fprintf(&env, "%s=%s\n", k, values[i])
-	}
-	render := exec.Command("kubectl", "-n", "yon-secrets", "create", "secret", "generic",
-		name+"-secrets", "--from-env-file=/dev/stdin", "--dry-run=client", "-o", "yaml")
-	render.Stdin, render.Stderr = strings.NewReader(env.String()), os.Stderr
-	manifest, err := render.Output()
+// createSecret writes the source Secret the chart's ExternalSecret reads from.
+// The manifest is built here, not by `kubectl create secret --from-env-file`:
+// that splits values on newlines, and fills a bare KEY line from kubectl's own
+// environment, which in a deploy Job holds the git push token.
+func createSecret(id string, data map[string][]byte) error {
+	manifest, err := json.Marshal(map[string]any{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]string{"name": id + "-secrets", "namespace": "yon-secrets"},
+		"data":     data, // []byte marshals as base64
+	})
 	if err != nil {
-		return fmt.Errorf("render secret %s-secrets: %w", name, err)
+		return err
 	}
 	// Server-side: a client-side apply copies the values into the
-	// last-applied-configuration annotation, which kubectl describe prints
+	// last-applied-configuration annotation, which kubectl describe prints.
+	// On stdin, not argv, so they don't show up in ps.
 	apply := exec.Command("kubectl", ctxArgs("apply", "--server-side", "--force-conflicts", "-f", "-")...)
-	apply.Stdin, apply.Stdout, apply.Stderr = strings.NewReader(string(manifest)), os.Stdout, os.Stderr
+	apply.Stdin, apply.Stdout, apply.Stderr = bytes.NewReader(manifest), os.Stdout, os.Stderr
 	if err := apply.Run(); err != nil {
-		return fmt.Errorf("apply secret %s-secrets: %w", name, err)
+		return fmt.Errorf("apply secret %s-secrets: %w", id, err)
 	}
 	return nil
 }

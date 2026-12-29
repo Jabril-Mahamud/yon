@@ -95,7 +95,7 @@ func TestSecretSetListRm(t *testing.T) {
 	if strings.Contains(calls(), "s3cret") {
 		t.Error("secret value on a kubectl command line")
 	}
-	if b, _ := os.ReadFile(filepath.Join(fake, "stdin")); !strings.Contains(string(b), "API_KEY=s3cret") {
+	if b, _ := os.ReadFile(filepath.Join(fake, "stdin")); !strings.Contains(string(b), `"API_KEY":"czNjcmV0"`) {
 		t.Errorf("apply stdin %q, want the value", b)
 	}
 	if got := lastSubjects(git, origin, "1"); got[0] != "chore: declare API_KEY secrets on demo" {
@@ -343,7 +343,7 @@ func TestAddDetectsComposePostgresAndEnvExample(t *testing.T) {
 		strings.Contains(string(y), "STRIPE_KEY") || strings.Contains(string(y), "- DATABASE_URL") {
 		t.Errorf("service.yaml:\n%s", y)
 	}
-	if b, _ := os.ReadFile(filepath.Join(fake, "stdin")); !strings.Contains(string(b), "OPENAI_API_KEY=sk-test") {
+	if b, _ := os.ReadFile(filepath.Join(fake, "stdin")); !strings.Contains(string(b), `"OPENAI_API_KEY":"c2stdGVzdA=="`) {
 		t.Errorf("secret apply stdin %q", b)
 	}
 }

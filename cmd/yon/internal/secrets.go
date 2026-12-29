@@ -88,21 +88,21 @@ func readHidden(in *bufio.Reader, key string) (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
-// SetSecrets merges keys into the source Secret: CreateSecret replaces the
-// whole thing, which would drop every key not passed this time.
+// SetSecrets writes keys to the source Secret and keeps the ones not passed
+// this time (another --secret, app-clients.sh's OIDC_CLIENT_SECRET).
 func SetSecrets(id string, keys, values []string) error {
 	found, err := KubectlOutput("-n", "yon-secrets", "get", "secret", id+"-secrets", "--ignore-not-found", "-o", "name")
 	if err != nil {
 		return err
 	}
-	if found == "" {
-		return CreateSecret(id, keys, values)
-	}
-	data := map[string]string{}
+	data := map[string][]byte{}
 	for i, k := range keys {
-		data[k] = values[i]
+		data[k] = []byte(values[i])
 	}
-	patch, err := json.Marshal(map[string]any{"stringData": data})
+	if found == "" {
+		return createSecret(id, data)
+	}
+	patch, err := json.Marshal(map[string]any{"data": data})
 	if err != nil {
 		return err
 	}

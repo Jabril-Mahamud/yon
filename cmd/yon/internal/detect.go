@@ -2,7 +2,9 @@ package internal
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +14,27 @@ import (
 
 // envExamples are where repos list the env vars they need, without values.
 var envExamples = []string{".env.example", ".env.sample"}
+
+// maxSource is far above any real Dockerfile, compose file or .env.example.
+const maxSource = 1 << 20
+
+// readSource reads a file of the repo being deployed. That repo isn't trusted:
+// a link to /dev/zero, or a huge file, must not eat the server's memory.
+func readSource(path string) ([]byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() || fi.Size() > maxSource {
+		return nil, fmt.Errorf("%s: not a regular file under 1 MiB", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxSource)) // /proc files say size 0
+}
 
 // DetectSecrets lists the keys a repo's .env.example files declare, in each of
 // dirs (the repo root, then its components), minus what YON injects itself.
@@ -43,13 +66,12 @@ func DetectSecrets(dirs []string, postgres, auth bool) []string {
 
 // envKeys reads KEY=... lines; comments, blanks and invalid names are skipped.
 func envKeys(path string) []string {
-	f, err := os.Open(path)
+	body, err := readSource(path)
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
 	var keys []string
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(bytes.NewReader(body))
 	for sc.Scan() {
 		line := strings.TrimPrefix(strings.TrimSpace(sc.Text()), "export ")
 		k, _, ok := strings.Cut(line, "=")
@@ -72,7 +94,7 @@ var postgresImage = regexp.MustCompile(`(?m)^\s*image:\s*["']?(?:docker\.io/)?(?
 // that ever misfires.
 func ComposeHasPostgres(dir string) (string, bool) {
 	for _, name := range composeFiles {
-		if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil && postgresImage.Match(b) {
+		if b, err := readSource(filepath.Join(dir, name)); err == nil && postgresImage.Match(b) {
 			return name, true
 		}
 	}

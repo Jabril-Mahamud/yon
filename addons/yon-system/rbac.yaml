@@ -19,7 +19,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [secrets]
-    # patch: CreateSecret applies server-side, which is a PATCH even for a new Secret
+    # patch: createSecret applies server-side, which is a PATCH even for a new Secret
     verbs: [create, delete, get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

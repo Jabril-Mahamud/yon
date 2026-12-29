@@ -30,7 +30,7 @@ server:
     annotations:
       cert-manager.io/cluster-issuer: yon-ca
 repoServer:
-  # Default 1s timeout x 3 tripped on a busy HDD: 63 restarts on 2026-11-10,
+  # Default 1s timeout x 3 tripped on a busy HDD, restarting it over and over,
   # and with repo-server down nothing syncs, deploys included.
   livenessProbe:
     timeoutSeconds: 10
