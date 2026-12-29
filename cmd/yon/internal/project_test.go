@@ -83,3 +83,13 @@ func TestProjectIssuerServer(t *testing.T) {
 		t.Errorf("server kubeconfig:\n%s", out)
 	}
 }
+
+// A server with its own CA: kubelogin has to be told about it, as on Kind.
+func TestProjectIssuerServerLocalCA(t *testing.T) {
+	t.Setenv("YON_TARGET", "server")
+	t.Setenv("YON_DOMAIN", "acme.example")
+	t.Setenv("YON_ISSUER", "yon-ca")
+	if _, ca := projectIssuer(); ca != filepath.Join(Home(), "ca", "ca.crt") {
+		t.Errorf("projectIssuer() CA = %q, want the local CA", ca)
+	}
+}
