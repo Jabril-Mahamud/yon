@@ -17,6 +17,9 @@ project:
   # Host access, enforced by addons/project-guard.yaml. Empty = none.
   hostPaths: []      # path prefixes a hostPath volume may sit under
   hostPorts: []      # hostPort numbers pods may bind
+  # Hostnames beyond <project>.<domain> and <project>-<name>.<domain> its services may
+  # serve, exact, no port; "*" is the catch-all. Enforced by addons/host-guard.yaml.
+  hosts: []
   # Persistent volumes on host dirs: name -> {path, size}. Each renders a PV pre-bound
   # to the PVC <name> in this namespace; pods mount it as persistentVolumeClaim.
   volumes: {}

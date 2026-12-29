@@ -3,3 +3,7 @@ project:
   # Exercises addons/project-guard.yaml (tests/e2e/projects/04-assert.yaml).
   # /tmp: harmless on the node, and the e2e only dry-runs against it.
   hostPaths: [/tmp]
+  # <service>.<project>.<domain>: not one of its own names (addons/host-guard.yaml)
+  # The second is team-alpha's by name: granted here, so team-alpha may not serve it
+  # (tests/host-guard.sh --live)
+  hosts: [web.team-beta.yon.localhost, team-alpha-beta.yon.localhost]

@@ -13,6 +13,10 @@ metadata:
     {{- with $t.hostPorts }}
     yon.dev/host-ports: {{ join "," . | quote }}
     {{- end }}
+    {{- /* read by addons/host-guard.yaml */}}
+    {{- with $t.hosts }}
+    yon.dev/hosts: {{ join "," . | quote }}
+    {{- end }}
     {{- /* privileged as a list: only pods whose yon.dev/group or service name is listed */}}
     {{- if kindIs "slice" $t.privileged }}
     yon.dev/privileged-for: {{ join "," $t.privileged | quote }}
