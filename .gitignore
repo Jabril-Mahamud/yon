@@ -26,6 +26,7 @@ docs/*
 !docs/k3s.md
 !docs/agents/
 !docs/business-template/
+!docs/images/
 
 # Go
 bin/
