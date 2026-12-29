@@ -66,8 +66,9 @@ local values = std.mergePatch(kind, { service: { deployment: { containers: {
           env: [
             { name: 'YON_REPO', value: repo },
             { name: 'TAG', value: tag },
-            // The YON repo is private: kind-up's read-only token, through a git helper
-            { name: 'GH_TOKEN', valueFrom: { secretKeyRef: { name: 'yon-git-read', key: 'token' } } },
+            // For a private YON repo: kind-up's read-only token, through a git helper.
+            // Git only asks it when the host wants a login
+            { name: 'GH_TOKEN', valueFrom: { secretKeyRef: { name: 'yon-git-read', key: 'token', optional: true } } },
             { name: 'GIT_CONFIG_COUNT', value: '1' },
             { name: 'GIT_CONFIG_KEY_0', value: 'credential.helper' },
             { name: 'GIT_CONFIG_VALUE_0', value: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' },

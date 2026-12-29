@@ -104,17 +104,23 @@ if [ "$TARGET" = k3s ]; then
   export YON_HOMELAB # app-clients.sh
 fi
 
-# The YON repo is private: ArgoCD needs a token (applied at Step 7). Checked
-# up front so a missing one fails before a cluster gets created.
-if [ ! -f "$YON_HOME/github-token" ]; then
-  cat >&2 <<EOF
-no GitHub token at $YON_HOME/github-token: ArgoCD can't read the private YON repo.
-Create a fine-grained PAT at https://github.com/settings/personal-access-tokens/new
-  Repository access: only Jabril-Mahamud/yon. Permissions: Contents read-only.
-Save it (input hidden, file 600):
-  (umask 077; read -rsp 'token: ' T; printf %s "\$T" > $YON_HOME/github-token)
+# Kind's yon add pushes to the repo ArgoCD reads, so that must be the user's own.
+# Looks at what is pushed, not at this checkout: ArgoCD only sees the former.
+# Checked up front so a missed step fails before a cluster gets created.
+if [ "$TARGET" = kind ]; then
+  REPO_URL=$(scripts/use-fork.sh --url)
+  git fetch -q origin main
+  PUSHED=$(git show FETCH_HEAD:clusters/kind.yaml | sed -n 's/^ *repoURL: //p')
+  if [ "$PUSHED" != "$REPO_URL" ]; then
+    cat >&2 <<EOF
+origin is $REPO_URL, but its main branch tells ArgoCD to read $PUSHED.
+Point it at your fork, then rerun yon up:
+  scripts/use-fork.sh
+  git commit -am "chore: use my fork"
+  git push origin main
 EOF
-  exit 1
+    exit 1
+  fi
 fi
 
 # Step 1: registry. Outlives the cluster on purpose: images survive yon down/up.
@@ -213,6 +219,11 @@ docker exec -i "$CLUSTER-control-plane" sh -c \
   'mkdir -p /etc/containerd/certs.d/localhost:5001 && cat > /etc/containerd/certs.d/localhost:5001/hosts.toml' <<EOF
 [host."http://$REGISTRY:5000"]
 EOF
+# The web UI runs this checkout's build (addons/yon-system/yon-ui/local/values.yaml
+# names the tag). The restart is for a rerun: a fresh cluster has no yon-ui yet.
+echo "building the web UI image (a few minutes the first time)..."
+docker buildx build -q -t localhost:5001/yon:e2e --push . >/dev/null
+kubectl -n yon-ui rollout restart deploy/yon-ui >/dev/null 2>&1 || true
 fi
 
 # Step 6: postgres superuser. CNPG bootstraps from it and provider-sql connects
@@ -258,10 +269,12 @@ for ns in argocd monitoring; do
   kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 done
 
-# The YON repo is private. repo-creds match by URL prefix, so one secret
-# covers every YON repoURL (root app, ApplicationSets).
+# Optional: a read-only token, for private repos. repo-creds match by URL prefix,
+# so one secret covers every repo of origin's owner (root app, ApplicationSets).
 # $(<file) drops the trailing newline; stdin keeps the token out of argv/ps.
-apply_secret <<EOF
+if [ -s "$YON_HOME/github-token" ]; then
+  REPO_URL=$(scripts/use-fork.sh --url)
+  apply_secret <<EOF
 apiVersion: v1
 kind: Secret
 metadata:
@@ -271,15 +284,20 @@ metadata:
     argocd.argoproj.io/secret-type: repo-creds
 stringData:
   type: git
-  url: https://github.com/Jabril-Mahamud
+  url: ${REPO_URL%/*}
   username: yon
   password: "$(<"$YON_HOME/github-token")"
 EOF
-# cloud: the yon-ui build Job clones the YON repo with the same read-only token
+elif [ "$TARGET" != k3s ]; then
+  # Not on k3s: a missing file there would cut every app off a private platforms repo
+  kubectl -n argocd delete secret yon-repo-creds --ignore-not-found >/dev/null
+fi
+# cloud: the yon-ui build Job clones the YON repo with the same token, if any
 # (clusters/cloud/addons/yon-ui.jsonnet); a Job can't read argocd's Secret.
 if [ "$TARGET" = cloud ]; then
   kubectl create namespace yon-system --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  apply_secret <<EOF
+  if [ -s "$YON_HOME/github-token" ]; then
+    apply_secret <<EOF
 apiVersion: v1
 kind: Secret
 metadata:
@@ -288,6 +306,9 @@ metadata:
 stringData:
   token: "$(<"$YON_HOME/github-token")"
 EOF
+  else
+    kubectl -n yon-system delete secret yon-git-read --ignore-not-found >/dev/null
+  fi
   # Off-box backups (docs/agents/cloud-backups.md): one file per Secret key
   BACKUP=$YON_HOME/backup-s3
   if [ -s "$BACKUP/ENDPOINT" ] && [ -s "$BACKUP/BUCKET" ] && [ -s "$BACKUP/ACCESS_KEY_ID" ] &&
