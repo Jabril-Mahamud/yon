@@ -55,7 +55,7 @@ local values = std.mergePatch(kind, { service: { deployment: { containers: {
         containers: [{
           name: 'build',
           // buildkitd's own image: git and buildctl, already on the node
-          image: 'moby/buildkit:v0.34.2',
+          image: 'moby/buildkit:v0.35.2',
           command: ['sh', '-c', |||
             set -eu
             git clone -q -b main "$YON_REPO" /tmp/yon && cd /tmp/yon && git checkout -q "$TAG"

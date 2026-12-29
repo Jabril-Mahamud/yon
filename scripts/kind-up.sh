@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 trap 'rm -f "${K3S_KCFG:-}" "${MERGED:-}" "${CFG:-}" "${OIDC:-}"' EXIT
 
 CLUSTER=yon KIND_CONFIG=kind.yaml
-ARGOCD_VERSION=10.9.2
+ARGOCD_VERSION=10.20.14
 REGISTRY=yon-registry
 # Outside the repo so it survives yon down and fresh clones: auth config now, CA next.
 YON_HOME=${YON_HOME:-$HOME/.config/yon}
