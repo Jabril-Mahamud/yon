@@ -1,0 +1,12 @@
+ok   XRD yon.dev with a namespaced YonPostgres claim
+ok   XRD requires databaseName
+ok   XRD exposes the keys the chart's PG* env reads
+ok   XRD defaults to the CNPG composition
+ok   Function and XRD at wave 3, Composition at 4
+ok   renders one Role and one Database
+ok   both on the shared CNPG provider config
+ok   Postgres names come from databaseName (external-name)
+ok   Database owned by the role
+ok   Role can log in
+ok   Role creds go to a per-XR secret in crossplane-system
+ok   Role and Database are orphaned on delete

@@ -1,0 +1,8 @@
+ok   ApplicationSets match the CRD schema
+ok   two ApplicationSets, named apart from the cloud root's projects/project-services, multi-source, chart + values ref
+ok   the chart comes from YON at a <chart>-v<semver> tag, never a branch
+ok   values come only from the business repo (the values ref), never YON's
+ok   example project's AppProject allows YON's charts and the business repo
+ok   projects: Pod Security restricted and no host grants, as the cloud root enforces
+ok   project-services: restricted, the cloud's Keycloak and Let's Encrypt
+ok   example service renders a Deployment in the shop namespace

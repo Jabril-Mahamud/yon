@@ -1,0 +1,49 @@
+ok   alloy Application from grafana charts
+ok   alloy pinned to a chart version
+ok   alloy syncs after loki (wave 5)
+ok   alloy is a single-replica deployment (API tailing would duplicate per node)
+ok   alloy memory limit leaves room for its binary's page cache (768Mi)
+ok   alloy tails pods via the API
+ok   alloy labels streams by namespace
+ok   alloy pushes to loki-gateway
+ok   grafana memory limit leaves room for its page cache (1Gi)
+ok   prometheus liveness tolerates a starved node (10s timeout, >=5 min of failures)
+ok   prometheus memory limit leaves room for its page cache (2Gi)
+ok   grafana has a Loki datasource on loki-gateway
+ok   tempo Application from grafana charts
+ok   tempo pinned to a chart version
+ok   tempo syncs with the other backends (wave 4)
+ok   tempo has 1Gi of memory
+ok   tempo keeps traces on a PVC with a retention
+ok   loki keeps logs on a PVC (no emptyDir at /var/loki)
+ok   loki deletes logs past a retention period
+ok   prometheus keeps a week of metrics on a PVC, capped by size
+ok   prometheus scrapes every ServiceMonitor/PodMonitor, not only the chart's
+ok   no monitors for control-plane parts k3s doesn't expose
+ok   alertmanager on, routes picked up from labelled AlertmanagerConfigs
+ok   alertmanager keeps its notification log on a PVC, so a restart doesn't re-post
+ok   grafana has a Tempo datasource on port 3200
+ok   grafana's Tempo datasource has a fixed uid and links traces to Loki
+ok   node-exporter reads the GPU's VRAM (drm collector), keeping the chart's filesystem excludes
+ok   alloy ships kubernetes events to loki, typed and kinded
+ok   alloy labels pod logs by app and cronjob
+ok   alloy keeps positions on a hostPath, one pod at a time
+ok   alloy reads the host journal read-only, and no smart-report files (the CronJob logs to stdout)
+ok   alloy keeps every journal line of k3s, warnings from the rest
+ok   alloy names journal streams by unit (service_name) and maps priority to level, so Drilldown lists them
+ok   alloy keeps the host's network uplink and DNS (NetworkManager, wpa_supplicant, resolved), minus veth churn
+ok   alloy drops ufw's blocked-packet warnings
+ok   platform rules: a PrometheusRule in monitoring
+ok   platform rules: every alert has severity warning or critical and a summary
+ok   platform rules: loki, alloy, alertmanager, grafana, tempo down alert even when the target is gone
+ok   platform rules: alloy dropping logs and loki receiving none alert
+ok   platform rules: counter alerts also fire on a counter's first appearance
+ok   platform rules: argocd, cert-manager, external-secrets, crossplane, cnpg, coredns, ingress
+ok   platform rules: OOMKilled, image pull and config errors, stuck Pending, CronJobs without a success
+ok   platform rules: CronJobNoRecentSuccess stays quiet while a failed Job already alerts
+ok   platform rules: CronJobNoRecentSuccess waits for a run due since the last success
+ok   platform rules: ArgoRepoUnreachable is critical when many apps can't compare
+ok   platform rules: ContainerCannotStart doesn't group by the flapping reason
+ok   platform monitors: argocd, external-secrets, provider-sql scraped, keeping only named metrics
+ok   platform monitors: every endpoint keeps an explicit metric list
+ok   platform runbook exists and names every platform alert

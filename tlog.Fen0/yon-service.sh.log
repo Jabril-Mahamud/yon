@@ -1,0 +1,119 @@
+ok   helm lint
+ok   hello renders Namespace
+ok   hello renders Deployment
+ok   hello renders Service
+ok   hello renders Ingress
+ok   hello renders ExternalSecret
+ok   hello renders YonPostgres
+ok   namespaced objects land in hello
+ok   every object labelled name + managed-by
+ok   pod templates labelled managed-by yon (the UI lists pods by it)
+ok   no instance label in any selector
+ok   container port defaults from service port
+ok   image from env values
+ok   probes default to the first port
+ok   default startupProbe allows a 300s start before liveness
+ok   default startupProbe follows an overridden livenessProbe
+ok   envFrom the synced secrets
+ok   PG env from the db secret
+ok   ingress host has the port stripped
+ok   ingress serves TLS for the stripped host from <service>-tls
+ok   cert-manager issues the ingress cert from the YON CA
+ok   single port routes /
+ok   ExternalSecret pulls each listed key from <service>-secrets
+ok   postgres: its namespace is let through to the shared Postgres (allow-db-clients)
+ok   postgres is a YonPostgres claim, not raw provider-sql resources
+ok   claim names the database after the service
+ok   claim writes creds to <service>-db in the service namespace
+ok   claim before the Deployment (negative sync wave)
+ok   sync waves under metadata.annotations
+ok   every container exports traces to Tempo over OTLP/HTTP
+ok   trace service name is the service name
+ok   no auth: no OIDC_* env
+ok   DATABASE_URL built from the PG vars (the common convention)
+ok   DATABASE_URL after the vars it expands (k8s only expands earlier ones)
+ok   container env overrides a platform var by name, no duplicates
+ok   container env comes after platform env, so it can use $(PGHOST)
+ok   own namespace is guarded, with no grants by default
+ok   service.yaml grants land on the namespace the guard reads
+ok   service.group labels the pods yon.dev/group
+ok   service.group stays out of the selector
+ok   project service renders no Namespace
+ok   namespaced objects land in the project namespace
+ok   database name prefixed with the project (Postgres is shared)
+ok   db claim lives in the project namespace (creds land next to it)
+ok   PGDATABASE is the prefixed database
+ok   source secret prefixed in yon-secrets
+ok   auth service gets OIDC_ISSUER
+ok   web has two containers
+ok   ingress splits by path
+ok   service targets named container ports
+ok   OTel env reaches containers without postgres too
+ok   explicit probe kept
+ok   no postgres: its namespace isn't let through to the shared Postgres
+ok   no postgres, no secrets: no YonPostgres or ExternalSecret
+ok   secretsFrom: the service's own ExternalSecret reads the other service's store key
+ok   secretsFrom: the pod reads its own Secret
+ok   hostPath string defaults to type Directory
+ok   explicit hostPath type kept
+ok   other volume sources pass through
+ok   volumeMounts untouched
+ok   hostPath: Recreate, so two pods never write the same dir
+ok   hostNetwork: Recreate (one node: the new pod can't bind ports the old pod holds)
+ok   pod.securityContext lands on the pod spec
+ok   other pod settings pass through
+ok   pod settings sit beside the chart containers and volumes
+ok   initContainers: built like containers, sidecar fields pass through
+ok   initContainers: no service ports or default probes
+ok   no initContainers: no initContainers key
+ok   pod.containers
+ok   pod.volumes
+ok   tls: false still routes the LAN host
+ok   tls: false drops spec.tls (no https redirect)
+ok   tls: false asks cert-manager for no cert
+ok   no sourceRanges: no allowlist annotation
+ok   sourceRanges: ingress-nginx allowlist, comma-joined (the rest get a 403)
+ok   sourceRanges beside TLS: both annotations
+ok   basicAuth: ingress-nginx basic auth against <name>-basic-auth
+ok   basicAuth: ExternalSecret writes the htpasswd as key auth, from the service's BASIC_AUTH
+ok   basicAuth: not injected into the pod's env
+ok   no basicAuth: no auth annotations, no basic-auth secret
+ok   basicAuth with tls: false
+ok   timeoutSeconds: read and send timeouts on the Ingress
+ok   auth with tls: false
+ok   no volumes: no volumes key
+ok   no volumes: no strategy key
+ok   replicas 2 with hostPath
+ok   replicas 2 with a PVC
+ok   PVC: Recreate, so two pods never write the same volume
+ok   one CronJob per job, named <service>-<job>
+ok   jobs-only: no Deployment, Service or Ingress
+ok   schedule, timeZone, suspend from the job
+ok   Forbid overlap, 24h starting deadline (catches up a missed night)
+ok   no retries: backoffLimit 0, restartPolicy Never
+ok   finished Jobs expire after a day (a kept failed one pins KubeJobFailed)
+ok   timeoutSeconds is activeDeadlineSeconds, default 3600
+ok   job pod gets service volumes
+ok   job pod gets service.pod
+ok   job container: image, envFrom secrets, OTel env
+ok   job pods stay out of the service selector
+ok   job without schedule
+ok   jobs-only pod.containers
+ok   neither containers nor jobs
+ok   project CronJobs land in the project namespace
+ok   jobs beside containers: Deployment still renders
+ok   no ports or probes in job containers
+ok   job gets the PG env too
+ok   duplicate port names across containers
+ok   missing image
+ok   multi-port ingress without paths
+ok   no host-port policy without a hostPort
+ok   no PodMonitor or PrometheusRule without metrics
+ok   hostPort opens the container port (9925 -> 9000) to any source, on this service's pods
+ok   external: only a Service, no pods and no EndpointSlice
+ok   external: ExternalName alias to the host name, no selector
+ok   external without a host
+ok   alerts: one PrometheusRule in the service's namespace, no PodMonitor without metrics
+ok   alerts: rules passed through as one group named after the service
+ok   alerts: the rule carries the service's labels
+ok   alert without a severity

@@ -1,0 +1,98 @@
+ok   cloud.yaml holds the two root Applications
+ok   root: addons, recursive, same syncPolicy as Kind's
+ok   root excludes ingress-nginx.yaml (Kind's hosts or platform)
+ok   root excludes services.yaml (Kind's hosts or platform)
+ok   root excludes projects.yaml (Kind's hosts or platform)
+ok   root excludes project-services.yaml (Kind's hosts or platform)
+ok   root excludes kube-prometheus-stack.yaml (Kind's hosts or platform)
+ok   root excludes keycloak/ingress.yaml (Kind's hosts or platform)
+ok   root excludes keycloak/realm.yaml (Kind's hosts or platform)
+ok   root excludes yon-system/yon-ui.yaml (Kind's hosts or platform)
+ok   root excludes yon-system/yon-ui/* (Kind's hosts or platform)
+ok   overlay: clusters/cloud/addons, recursive, settings as kind-up's placeholders
+ok   cloud files reference no homelab file, platform or host
+ok   shared addons on the cloud read no homelab or Kind platform
+ok   overlay renders
+ok   no Kind host, :8080 or sandbox left in the overlay
+ok   hosts are on the domain
+ok   keycloak Ingress on the domain
+ok   yon-ui on the domain, trusting the cloud's Keycloak
+ok   keycloak: the public Ingress serves only the yon realm and /resources, no allowlist
+ok   keycloak: /admin and /realms/master allowlisted to the tailnet (v4 and v6) and loopback
+ok   keycloak: no other path on its host
+ok   ingress-nginx: client IPs reach the allowlist (host network, no forwarded headers or PROXY protocol)
+ok   yon-ui: deploy Jobs get YON_TARGET=cloud, the domain and the platform
+ok   deploy Jobs on cloud get "YON_TARGET", "value": "cloud"
+ok   deploy Jobs on cloud get "YON_DOMAIN", "value": CloudDomain()
+ok   deploy Jobs on cloud get "YON_PLATFORM", "value": CloudPlatform()
+ok   yon-ui: runs and deploys with the pinned release, not Kind's e2e tag
+ok   yon-ui: a Job builds that tag into the cloud registry
+ok   yon-ui's proxy trusts the system roots (Let's Encrypt has no ca.crt)
+ok   kind-up gives the yon-ui build Job the read token on cloud
+ok   Grafana reads only yon's and the platform's tenants
+ok   ApplicationSets read platforms/acme only
+ok   project namespaces are labelled with the platform
+ok   services trust the cloud's Keycloak
+ok   ClusterIssuer letsencrypt: ACME acme-v02, HTTP-01 via nginx, the configured email
+ok   ClusterIssuer letsencrypt-staging: ACME acme-staging-v02, HTTP-01 via nginx, the configured email
+ok   no cloud Ingress is signed by the local CA
+ok   service charts get the ACME issuer
+ok   Grafana trusts the system roots for Keycloak, not the local CA
+ok   the cluster issuer is a chart value, defaulting to the local CA
+ok   service Ingress reads clusterIssuer
+ok   kind-up points ArgoCD's Ingress at the ACME issuer on cloud
+ok   cloud realm renders
+ok   no Kind fixtures or homelab people: owner is the only user
+ok   no team-* or homelab platform groups, only yon-admins and the platform's
+ok   self-registration off, lockout on
+ok   the admin must set up TOTP
+ok   no client allows the password grant
+ok   realm has the kubernetes client: public, browser login on localhost, groups claim
+ok   kind-up writes the cloud-init and names it
+ok   cloud-init is #cloud-config, mode 600, and printed
+ok   cloud-init's k3s config has --kube-apiserver-arg=oidc-issuer-url=https://keycloak.acme.example/realms/yon
+ok   cloud-init's k3s config has --kube-apiserver-arg=oidc-client-id=kubernetes
+ok   cloud-init's k3s config has --kube-apiserver-arg=oidc-username-claim=email
+ok   cloud-init's k3s config has --kube-apiserver-arg=oidc-username-prefix=oidc:
+ok   cloud-init's k3s config has --kube-apiserver-arg=oidc-groups-claim=groups
+ok   cloud-init's k3s config has --kube-apiserver-arg=oidc-groups-prefix=oidc:
+ok   cloud-init's k3s config drops traefik and servicelb
+ok   cloud-init joins the tailnet as yon-<platform>, Tailscale IP as TLS SAN, key not printed
+ok   VM up: kubeconfig merged as context cloud on the tailnet IP
+ok   oidc:yon-admins is cluster-admin (addons/oidc-rbac.yaml, synced by the cloud root)
+ok   the cloud root syncs addons/oidc-rbac.yaml
+ok   clients redirect to the domain only
+ok   app-clients.sh on cloud: defaultAction=true
+ok   app-clients.sh on cloud: registrationAllowed=false
+ok   app-clients.sh on cloud: {ifResourceExists: "SKIP", users, groups}
+ok   app-clients.sh on cloud: {ifResourceExists: "OVERWRITE", clients}
+ok   ingress-nginx: Kind's chart on the host network, no host ports, node pinning or LoadBalancer
+ok   registry: yon-registry on the ClusterIP cloud-init's registries.yaml mirrors to
+ok   registry: the node's port is read-only, the push port takes certificates only
+ok   registry: the read process mounts the store read-only
+ok   registry: only buildkitd reaches the push port
+ok   builds reach DNS, the registry and public web ports, nothing private
+ok   the root leaves buildkitd to the overlay
+ok   kind-up on cloud: setting YON_BUSINESS_REPO business-repo
+ok   kind-up on cloud: argocd.argoproj.io/secret-type: repository
+ok   kind-up on cloud: source: { repoURL: "$BUSINESS_REPO", targetRevision: main, path: argocd }
+ok   kind-up on cloud: automated: { prune: true, selfHeal: true }
+ok   kind-up on cloud: create secret generic yon-backup-s3 --from-file="$BACKUP"
+ok   kind-up on cloud: WARNING: backups are OFF
+ok   kind-up on cloud: [ ! -s "$YON_HOME/business-token" ] || printf
+ok   kind-up on cloud: kubectl -n argocd delete secret business-repo --ignore-not-found
+ok   kind-up refuses reserved platforms on cloud
+ok   projects: namespace enforces Pod Security restricted
+ok   projects: empty guard grants (no privileged, host paths or ports)
+ok   services: namespace enforces Pod Security restricted
+ok   services: empty guard grants (no privileged, host paths or ports)
+ok   services: every container (sidecar and job too) passes Pod Security restricted
+ok   services: the service's own runAsUser wins over the 65532 default
+ok   project-services: every container (sidecar and job too) passes Pod Security restricted
+ok   project-services: the service's own runAsUser wins over the 65532 default
+ok   Kind and the homelab (podSecurity unset) get only the service's own securityContext
+ok   projects: the platform's oidc: groups get RoleBindings
+ok   projects: default-deny egress
+ok   projects: no hostPath PersistentVolume
+ok   charts default to no Pod Security label
+ok   service chart defaults to no Pod Security label
