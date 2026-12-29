@@ -1,6 +1,6 @@
 # Business repo template
 
-The smallest repo a business copies to run its own platform on its own cluster. The repo holds only that business's platform (projects, services, values). YON's charts come from the YON repo at a pinned tag. The business cluster's ArgoCD reads this repo and those tags, and nothing of the homelab's platforms.
+The smallest repo a business copies to run its own platform on its own cluster. The repo holds only that business's platform (projects, services, values). YON's charts come from the YON repo at a pinned tag. The business cluster's ArgoCD reads this repo and those tags.
 
 ```
 argocd/business.yaml                  ← two ApplicationSets: business-projects, business-project-services
@@ -25,14 +25,14 @@ platforms/acme/projects/shop/
    echo https://github.com/acme/platform.git > $YON_HOME/business-repo
    (umask 077; read -rsp 'repo token: ' T; printf %s "$T" > $YON_HOME/business-token)
    ```
-   `yon up` then creates the ArgoCD repository secret and an Application `business` that syncs this repo's `argocd/` dir from `main`, so edits to `business.yaml` sync themselves. ArgoCD reads the YON repo (the charts) with the `github-token` that `yon up` already needs.
+   `yon up` then creates the ArgoCD repository secret and an Application `business` that syncs this repo's `argocd/` dir from `main`, so edits to `business.yaml` sync themselves. ArgoCD reads the charts from the YON repo, with `github-token` if that is private.
 4. **Check.** `kubectl -n argocd get applications`: `business`, then `project-<project>` and `<project>-<service>` for every directory under `platforms/*/projects/`.
 
 On a cluster without the cloud profile, make both repo secrets by hand (`argocd.argoproj.io/secret-type: repository`) and `kubectl apply -n argocd -f argocd/business.yaml`.
 
 ## Add projects and services
 
-Run the CLI from inside the business repo's `main` checkout (yon finds it by its `platforms/` directory). Point it at the business cluster with the `YON_HOME` its `yon up --target cloud` used. The default one is the operator's homelab target. Use `--platform` on the first project; later commands find it:
+Run the CLI from inside the business repo's `main` checkout (yon finds it by its `platforms/` directory). Point it at the business cluster with the `YON_HOME` its `yon up --target cloud` used. Use `--platform` on the first project; later commands find it:
 
 ```sh
 export YON_HOME=~/.config/yon-acme   # the one yon up --target cloud used: context cloud

@@ -52,14 +52,13 @@ mise.toml                     ← railpack + kuttl versions
 
 ## Rules
 - Conventional commits, imperative, lowercase: `feat: add kind-up script`
-- No AI attribution anywhere — commits, comments, PRs. All work appears as written by the repo owner.
+- No attribution trailers in commits or PRs
 - One logical change per commit. No dumps.
 - Tests first (TDD): write the test, watch it fail, implement.
 - Gotchas go in `.claude/gotchas.md` the moment something breaks.
 - Comment the WHY, not the WHAT.
 - Kind is the sandbox: try an app (`yon add` on a branch) or a risky platform change (addons, charts, kind-up, RBAC) there before raising a PR. Cluster differences live in per-cluster values and overlays (`local/values.yaml`, `clusters/`), never hardcoded. A k3s install's config and platforms live in their own repo (`YON_HOMELAB`); a business's in a copy of `docs/business-template`.
 - Use this vocabulary in all docs and code.
-- README is public-facing — no mention of "learning project" or "interview prep".
 
 ## v1 gotchas (bake these in, don't rediscover)
 1. Sync-wave annotation at document root is silently pruned — must be under `metadata.annotations`
@@ -85,7 +84,7 @@ mise.toml                     ← railpack + kuttl versions
 7. `go:embed` drops dotfiles without `all:`: `public/.gitkeep` vanishes and Next.js `COPY public` fails
 8. SQLAlchemy 2.1 maps `postgresql://` to psycopg 3: templates install `psycopg[binary]`
 9. The apiserver reads a structured AuthenticationConfiguration from `~/.config/yon/auth/config.yaml` (mounted by kind.yaml) and reloads it live: OIDC changes there, not in kind.yaml
-10. Every service Ingress has TLS (except homelab LAN hosts with `endpoints.internal.tls: false`), so ingress-nginx 308s `http://...:8080` to https: test with `curl --cacert ~/.config/yon/ca/ca.crt https://<host>/`, not plain http (`curl -sf` on a 308 passes vacuously)
+10. Every service Ingress has TLS (except LAN hosts with `endpoints.internal.tls: false`), so ingress-nginx 308s `http://...:8080` to https: test with `curl --cacert ~/.config/yon/ca/ca.crt https://<host>/`, not plain http (`curl -sf` on a 308 passes vacuously)
 11. Services get Postgres via a namespaced `YonPostgres` claim (addons/yon-postgres); composed names are generated, so `crossplane.io/external-name` carries the real DB/role name. A recreated `<service>-db` needs Reloader's `reloadOnCreate`, or pods keep a dead password
 12. `*.yon.localhost` is `::1` off the host: kind-up rewrites it in CoreDNS (pods) and pins `keycloak.yon.localhost` in the node's /etc/hosts (apiserver). Docker resets /etc/hosts on start, so rerun `yon up` after the Kind node restarts. curl pins `*.localhost` to loopback itself: probe with `nslookup` + `--resolve`
 13. Keycloak keeps its realm in Postgres (YonPostgres `keycloak` on yon-pg): `--import-realm` only seeds an empty DB, and realm.yaml edits apply on the next `yon up` (app-clients.sh overwrites its users, groups and clients; sessions end, app clients stay; deletions don't propagate). Users need fixed `id`s, or `sub` changes and Grafana can't match its users. Roles come from groups only (`oidc:` prefix on the apiserver)
@@ -94,7 +93,7 @@ mise.toml                     ← railpack + kuttl versions
 17. ArgoCD reads the YON repo without credentials, or for a private one through the `yon-repo-creds` repo-creds secret (url prefix = `origin`'s owner) that kind-up writes from `$YON_HOME/github-token` (fine-grained PAT, Contents read-only, never in git). No token file = the secret is removed on Kind and cloud, kept on k3s. On Kind the manifests must name `origin`: `scripts/use-fork.sh`, and kind-up checks the pushed `main`
 18. Target lives in `$YON_HOME/target` (`kind`/`k3s`); CLI and scripts pick the kubectl context from it. `yon down` refuses on k3s (host's cluster). Kind and k3s can't run at once (8080, 127.0.0.1:443)
 20. Keycloak has no fixed hostname (`KC_HOSTNAME_STRICT=false`): `iss` is the request's host. Host clients (apiserver, ArgoCD, Grafana, kubectl) use `keycloak.yon.localhost`; phone/LAN logins (oauth2-proxy) use `keycloak.home` (k3s Ingress: `/realms/yon` + `/resources` only). A refresh token only works at the host that issued it: never mix the two names in one client
-21. Guard (root) and homelab apps (root-k3s) aren't wave-ordered across roots: check the binding exists before a project pod needs it
+21. Guard (root) and a k3s install's own apps (root-k3s) aren't wave-ordered across roots: check the binding exists before a project pod needs it
 22. kubelet pulls images serially: one hung docker.io pull leaves every other pod in ContainerCreating. `docker exec yon-control-plane systemctl restart kubelet`
 23. k3s's NetworkPolicy controller (kube-router) adds a new pod's IP to the allow ipsets a few seconds after it starts; until then a policy-guarded port REJECTs it ("Connection refused" to a live Service). One-shot Jobs that connect at once (chart `backoffLimit: 0`) fail outright, and Job retries don't help (new pod, new IP). Anything short-lived that reaches platform-db (`allow-db-clients`) waits first: `for i in $(seq 30); do pg_isready -q && break; sleep 2; done` (the pg-dump jobs)
 ## Reference

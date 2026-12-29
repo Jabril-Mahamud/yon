@@ -1,7 +1,7 @@
 # One Application per platforms/sandbox/projects/<name>/, rendered through
 # charts/yon-project: namespace, RBAC, quotas, network policies. No DB
 # dependency, but wave 7 like services so projects land on a fully built platform.
-# Kind runs the sandbox platform only; k3s runs the rest (clusters/k3s/addons/homelab.yaml).
+# Kind runs the sandbox platform only; a k3s install syncs its own from its own repo.
 # Renaming a set deletes its apps: safe only because they carry no
 # resources-finalizer (a deleted app leaves its resources running).
 apiVersion: argoproj.io/v1alpha1

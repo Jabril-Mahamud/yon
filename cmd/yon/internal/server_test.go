@@ -85,7 +85,7 @@ func call(t *testing.T, ts *httptest.Server, method, path, groups, body string) 
 		req.Header.Set("Content-Type", "application/json") // what the UI's api() sends
 	}
 	if groups != "-" {
-		req.Header.Set("X-Forwarded-User", "jabril")
+		req.Header.Set("X-Forwarded-User", "sam")
 		req.Header.Set("X-Forwarded-Groups", groups)
 	}
 	resp, err := http.DefaultClient.Do(req)
@@ -233,7 +233,7 @@ func TestDeployNeedsJSONContentType(t *testing.T) {
 	ts := newTestServer(t, &fakeKube{})
 	req, _ := http.NewRequest("POST", ts.URL+"/api/deploys", strings.NewReader(demoDeploy))
 	req.Header.Set("Content-Type", "text/plain")
-	req.Header.Set("X-Forwarded-User", "jabril")
+	req.Header.Set("X-Forwarded-User", "sam")
 	req.Header.Set("X-Forwarded-Groups", "yon-admins")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -281,7 +281,7 @@ func TestJobSpecOnK3s(t *testing.T) {
 		return spec["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
 	}
 
-	kind := (&Server{}).jobSpec("deploy-1", "1", "web", "", []string{"yon", "add"}, nil, "jabril")
+	kind := (&Server{}).jobSpec("deploy-1", "1", "web", "", []string{"yon", "add"}, nil, "sam")
 	if e := env(kind); e["YON_BUILDKIT"] != "tcp://buildkitd.yon-system:1234" || e["YON_PUSH_REGISTRY"] != "yon-registry:5000" || e["YON_TARGET"] != "" {
 		t.Errorf("kind env = %v", e)
 	}
@@ -289,7 +289,7 @@ func TestJobSpecOnK3s(t *testing.T) {
 		t.Error("kind Job must stay on the pod network")
 	}
 
-	k3s := (&Server{Target: "k3s"}).jobSpec("deploy-1", "1", "web", "", []string{"yon", "add"}, nil, "jabril")
+	k3s := (&Server{Target: "k3s"}).jobSpec("deploy-1", "1", "web", "", []string{"yon", "add"}, nil, "sam")
 	e := env(k3s)
 	if e["YON_BUILDKIT"] != "tcp://127.0.0.1:1234" || e["YON_TARGET"] != "k3s" {
 		t.Errorf("k3s env = %v", e)
@@ -424,7 +424,7 @@ func TestDeployLogs(t *testing.T) {
 // Problem: deploy Jobs carried notch names (ADR 0002 tier 2).
 // Fix: the Job runs as yon-deployer, reads yon-git-push and commits as yon.
 func TestJobSpecYonNames(t *testing.T) {
-	spec := (&Server{}).jobSpec("deploy-1", "1", "web", "", []string{"yon", "add"}, nil, "jabril")
+	spec := (&Server{}).jobSpec("deploy-1", "1", "web", "", []string{"yon", "add"}, nil, "sam")
 	pod := spec["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
 	c := pod["containers"].([]map[string]any)[0]
 	if pod["serviceAccountName"] != "yon-deployer" || c["name"] != "yon" {

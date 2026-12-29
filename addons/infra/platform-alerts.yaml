@@ -1,8 +1,7 @@
 # Alerts for the platform itself: the telemetry stack watching itself, the
 # controllers everything else relies on, and failure shapes common to every
-# workload. Warning and critical reach Discord on k3s
-# (clusters/k3s/addons/alertmanager-discord.yaml); Prometheus and Alertmanager
-# are in turn watched from Grafana (clusters/k3s/addons/platform-grafana-alerts.yaml).
+# workload. Where they post is each install's
+# AlertmanagerConfig (label yon.dev/alertmanager); without one, nowhere.
 # Every summary says where the evidence is: docs/agents/debugging-platform.md.
 # Wave 5: after kube-prometheus-stack (4) installs the CRD.
 apiVersion: monitoring.coreos.com/v1
@@ -78,9 +77,8 @@ spec:
           annotations:
             summary: ArgoCD app {{ $labels.name }} has been {{ $labels.sync_status }} for 30m.
             description: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.conditions}{.status.operationState.message}'; events {job="kubernetes-events", kind="Application"} |= "{{ $labels.name }}"
-        # Every app at once means ArgoCD can't read git (2026-12-10: the repo PAT
-        # expired, 39 apps went Unknown and nothing posted). Critical, so it
-        # reaches Discord; alertmanager-discord mutes the per-app ArgoAppOutOfSync.
+        # Every app at once means ArgoCD can't read git (an expired repo
+        # token does it). An install's routes can mute the per-app ArgoAppOutOfSync.
         - alert: ArgoRepoUnreachable
           expr: count(argocd_app_info{sync_status="Unknown"}) >= 3
           for: 15m
@@ -211,7 +209,7 @@ spec:
         # down at the scheduled time, the CronJob suspended, a missed startingDeadline).
         - alert: CronJobNoRecentSuccess
           # Quiet while the CronJob's failed Job is still there: KubeJobFailed
-          # already alerts on it, and both posted to Discord for ~24h per failure.
+          # already alerts on it, and both would post for ~24h per failure.
           # Only once a run came due since the last success (scheduled after it, or a
           # due time skipped): a monthly job is otherwise "overdue" 26h after each run.
           expr: |

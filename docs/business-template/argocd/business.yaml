@@ -1,6 +1,5 @@
 # The business cluster's whole GitOps setup: its projects and their services
-# from this repo, rendered by YON's charts at a pinned tag. Mirrors YON's
-# clusters/k3s/addons/homelab.yaml, in ArgoCD's multi-source form: the chart
+# from this repo, rendered by YON's charts at a pinned tag, in ArgoCD's multi-source form: the chart
 # comes from the YON repo, the values from this repo through the `values` ref.
 # Replace acme's repo URL everywhere before applying. To upgrade, move the
 # two targetRevisions to a newer <chart>-v<version> tag.
@@ -98,7 +97,7 @@ spec:
       project: "{{index .path.segments 3}}"
       sources:
         - repoURL: https://github.com/Jabril-Mahamud/yon.git
-          targetRevision: yon-service-v0.4.0
+          targetRevision: yon-service-v0.4.1
           path: charts/yon-service
           helm:
             parameters:

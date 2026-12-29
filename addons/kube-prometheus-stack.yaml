@@ -13,8 +13,8 @@ spec:
     targetRevision: "92.3.1"
     helm:
       valuesObject:
-        # Routes come from AlertmanagerConfigs labelled yon.dev/alertmanager
-        # (k3s: clusters/k3s/addons/alertmanager-discord.yaml). Without one, the
+        # Routes come from AlertmanagerConfigs labelled yon.dev/alertmanager,
+        # which each install brings itself. Without one, the
         # chart's default config drops everything into its null receiver.
         alertmanager:
           enabled: true
@@ -24,8 +24,7 @@ spec:
             # Route on every alert, not just those from the config's namespace.
             alertmanagerConfigMatcherStrategy: { type: None }
             # Persist the notification log and silences: without it every
-            # restart re-posts every firing alert to Discord (6 restarts in a
-            # day did exactly that, 2026-11-26).
+            # restart re-posts every firing alert.
             storage:
               volumeClaimTemplate:
                 spec:
@@ -90,7 +89,7 @@ spec:
           # k3s's ExternalSecret: provisioning files expand ${VAR} from here.
           # Optional, so Kind (no such secret) still starts.
           envFromSecrets:
-            # The alert routing's Discord webhook (k3s: grafana-alert-routing.yaml)
+            # A k3s install's own Secret: the alert routing's webhook
             - name: grafana-alert-routing
               optional: true
           # k3s's home dashboard path (homelab-overview-dashboard.yaml). Optional:
@@ -98,7 +97,7 @@ spec:
           envFromConfigMaps:
             - name: grafana-homelab-env
               optional: true
-            # k3s: Keycloak groups to platform orgs (clusters/k3s/addons/grafana-platforms.yaml)
+            # k3s: Keycloak groups to platform orgs
             - name: grafana-platforms-env
               optional: true
           # envFrom is read once at start
@@ -162,7 +161,7 @@ spec:
               role_attribute_path: "contains(groups[*], 'yon-admins') && 'Admin' || length(groups[?ends_with(@, '-admin') || ends_with(@, '-member') || ends_with(@, '-viewer')]) > `0` && 'None' || ''"
               role_attribute_strict: true
           # k3s: one org per platform, kept by this loop through Grafana's API
-          # (clusters/k3s/addons/grafana-platforms.yaml). Kind has no such ConfigMap,
+          # (the install's grafana-platforms ConfigMap). Kind has no such ConfigMap,
           # so it sleeps there.
           extraContainers: |
             - name: platform-orgs
@@ -215,8 +214,8 @@ spec:
             requests: { cpu: 10m, memory: 32Mi }
             limits: { memory: 128Mi }
         prometheus-node-exporter:
-          # node_drm_memory_vram_{used,size}_bytes: Ollama, Jellyfin and games share
-          # one GPU, and a model that won't load leaves no other trace of why.
+          # node_drm_memory_vram_{used,size}_bytes: apps sharing one GPU leave
+          # no other trace of who fills it, and a model that won't load doesn't say why.
           # Helm replaces lists: the first two are the chart's defaults, kept so
           # container overlays and pod mounts stay out of the filesystem metrics.
           extraArgs:

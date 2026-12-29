@@ -21,7 +21,7 @@ var serveCmd = &cobra.Command{
 --addr on 127.0.0.1: the proxy in the same pod must be the only way in.
 
 Needs YON_IMAGE (the image deploy Jobs run) and YON_REPO (the GitOps repo they push to).
-YON_TARGET=k3s builds the Jobs for the homelab k3s (host network, platforms/yon/services);
+YON_TARGET=k3s builds the Jobs for k3s (host network, platforms/yon/services);
 YON_TARGET=cloud for a cloud VM, passing YON_DOMAIN and YON_PLATFORM on to them.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
