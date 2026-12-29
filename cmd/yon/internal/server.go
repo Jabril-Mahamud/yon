@@ -684,6 +684,10 @@ func (s *Server) startJob(req DeployRequest, name string, argv []string, by stri
 	return id, err
 }
 
+// literal stops Kubernetes expanding $(VAR) in a container's env and command:
+// "$(GH_TOKEN)" typed into a form would become the push token.
+func literal(s string) string { return strings.ReplaceAll(s, "$", "$$") }
+
 // Same container as tests/e2e/deploy-job/01-job.yaml. argv goes in as sh's
 // positional args ("$@"), never inside the -c string: no field is ever parsed
 // by a shell.
@@ -726,11 +730,13 @@ func (s *Server) jobSpec(jobName, id, service, project string, argv []string, se
 		env = append(env, map[string]any{"name": "YON_SECRET_" + k, "valueFrom": map[string]any{
 			"secretKeyRef": map[string]string{"name": jobName, "key": k}}})
 	}
+	command := []string{"sh", "-c", `git clone -q "$YON_REPO" /tmp/yon && cd /tmp/yon && exec "$@"`, "sh"}
+	for _, a := range argv {
+		command = append(command, literal(a))
+	}
 	pod["containers"] = []map[string]any{{
 		"name": "yon", "image": s.Image, "imagePullPolicy": "Always",
-		"command": append([]string{"sh", "-c",
-			`git clone -q "$YON_REPO" /tmp/yon && cd /tmp/yon && exec "$@"`, "sh"}, argv...),
-		"env": env,
+		"command": command, "env": env,
 	}}
 	return map[string]any{
 		"apiVersion": "batch/v1", "kind": "Job",
