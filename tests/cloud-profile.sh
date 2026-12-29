@@ -128,6 +128,9 @@ check "realm has the kubernetes client: public, browser login on localhost, grou
 # No cloud context, VM not up (ssh fails): kind-up writes the filled-in user data
 H=$(mktemp -d); mkdir "$H/bin"; echo cloud > "$H/target"
 printf '#!/bin/sh\nexit 255\n' > "$H/bin/ssh"; chmod +x "$H/bin/ssh"
+# Only the kubeconfig work is under test: no cluster answers, and nothing waits for one
+printf '#!/bin/sh\n[ "$1" = config ] || exit 1\nexec %s "$@"\n' "$(command -v kubectl)" > "$H/bin/kubectl"
+printf '#!/bin/sh\n' > "$H/bin/sleep"; chmod +x "$H/bin/kubectl" "$H/bin/sleep"
 cloudup() { PATH=$H/bin:$PATH YON_HOME=$H KUBECONFIG=$H/kubeconfig YON_DOMAIN=acme.example YON_PLATFORM=acme \
   YON_ACME_EMAIL=ops@acme.example YON_TS_AUTHKEY=tskey-auth-k1-SECRET bash scripts/kind-up.sh 2>&1 || true; }
 INSTALL=$(cloudup)

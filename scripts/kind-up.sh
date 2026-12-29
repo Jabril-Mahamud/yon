@@ -493,7 +493,7 @@ Apps, once synced:    https://<service>.$DOMAIN$([ "$TARGET" = cloud ] || echo "
 
 ArgoCD / Grafana:     https://argocd.$DOMAIN, https://grafana.$DOMAIN
   use the Keycloak button (ArgoCD's username/password form is its local admin only)
-  users:    $([ "$TARGET" = cloud ] && echo "owner (yon-admins; sets up TOTP at first login)" || echo "jabril (admin), alice (team-alpha), bob (team-beta)")
+  users:    $([ "$TARGET" = cloud ] && echo "owner (yon-admins; sets up TOTP at first login)" || echo "owner (admin), alice (team-alpha), bob (team-beta)")
   password: grep YON_USER_PASSWORD $YON_HOME/keycloak.env
 ArgoCD break-glass:   username/password form, user admin
   password: kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d

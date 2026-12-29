@@ -20,7 +20,7 @@ check "groups: yon-admins and one per sandbox project" '[.groups[].name | select
 # of a platform group would all arrive as "admin"
 check "yon's own platform has flat -admin, -member, -viewer groups; other platforms' belong to their install" \
   '[.groups[].name | select(test("-(admin|member|viewer)$"))] | sort == ["yon-admin","yon-member","yon-viewer"]' "$REALM"
-check "jabril is a yon-admin" '.users[] | select(.username == "jabril") | .groups == ["/yon-admins"]' "$REALM"
+check "owner is a yon-admin" '.users[] | select(.username == "owner") | .groups == ["/yon-admins"]' "$REALM"
 check "alice in team-alpha, bob in team-beta" \
   '([.users[] | select(.username == "alice") | .groups] == [["/team-alpha"]]) and ([.users[] | select(.username == "bob") | .groups] == [["/team-beta"]])' "$REALM"
 # yon up overwrites the realm's users (app-clients.sh), and Kind starts from a

@@ -22,6 +22,6 @@ commands:
           -d grant_type=password -d client_id=kubernetes -d scope=openid -d username="$1" -d password="$PW" |
           python3 -c 'import sys,json,base64; t=json.load(sys.stdin)["id_token"].split(".")[1]; print(",".join(json.loads(base64.urlsafe_b64decode(t+"==")).get("groups",[])))'
       }
-      [ "$(groups jabril)" = yon-admins ]
+      [ "$(groups owner)" = yon-admins ]
       [ "$(groups alice)" = team-alpha ]
       [ "$(groups bob)" = team-beta ]

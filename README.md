@@ -15,29 +15,63 @@ flowchart LR
   reg --> app
 ```
 
-It runs in three places: a Kind sandbox on your machine, one cloud VM ([Cloud](#cloud)), or the k3s on your own host ([k3s](#k3s)).
+## Status
+
+A personal project, developed in the open.
+
+- **Kind sandbox** (your machine): the place to try it. Follow the quick start.
+- **[k3s](docs/k3s.md)** (an always-on machine at home): in daily use by the author.
+- **[Cloud](clusters/cloud/README.md)** (one VM): rehearsed locally, never run on a real VM, and **not ready for the internet**. Its registry and build service accept connections from any pod, so one compromised app could replace another's image.
+- ingress-nginx, which routes all traffic, is archived upstream and gets no more fixes. It has to be replaced before the cloud profile faces the internet.
 
 ## Quick start
 
-Needs Docker, kind, kubectl, helm, Go and [mise](https://mise.jdx.dev/) (`mise install` once for railpack, kuttl and kubeconform).
+You need:
+- about 8 GB of free RAM, and ports 443 (on 127.0.0.1) and 8080 free;
+- Docker with buildx, [kind](https://kind.sigs.k8s.io/), kubectl, helm, Go, git, jq and openssl;
+- the Python [yq](https://github.com/kislyuk/yq) (`pip install yq`), not the Go one of the same name;
+- [mise](https://mise.jdx.dev/) for the rest: `mise install` in the checkout gets railpack (builds apps without a Dockerfile) and the test tools.
+
+**1. Fork this repo and clone your fork.** YON saves every deploy as a commit, and ArgoCD reads it back from GitHub, so it needs a repo you can push to. A fork of a public repo is public too: your services and hostnames will be visible, secrets won't (they stay in the cluster).
+
+**2. Point it at your fork, and start it.**
 
 ```bash
-# Fork this repo and clone your fork: YON commits each deploy to it, and ArgoCD reads it.
-# A fork of a public repo is public. For a private copy, save a read-only token too (below).
-scripts/use-fork.sh && git commit -am "chore: use my fork" && git push origin main
-go build -o bin/yon ./cmd/yon/
-yon up                    # bring up the platform on the target cluster (`--target kind`, `k3s` or `cloud`; sticky)
-yon new <name>            # scaffold a FastAPI + Next.js + Postgres app and deploy it
-yon add <repo>            # deploy any repo or GitHub starter, Dockerfile optional
-yon status [service]      # services per env: sync, health, tag, URL, attention flags (+ pods)
-yon project create <name> # isolated namespace + kubeconfig (Keycloak login)
-yon down                  # Kind sandbox: delete the cluster (refuses on k3s)
+scripts/use-fork.sh                       # rewrites the repo URL in the manifests
+git commit -am "chore: use my fork" && git push origin main
+go build -o bin/yon ./cmd/yon/ && export PATH="$PWD/bin:$PATH"
+yon up
 ```
 
-If your copy is private, ArgoCD needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new) (only that repo, Contents read-only) before `yon up`. Input is hidden:
+`yon up` ends by printing the logins. The apps keep syncing for a few minutes after that: `kubectl -n argocd get applications -w`.
+
+**3. Deploy something.**
+
+```bash
+yon new hello        # writes a FastAPI + Next.js + Postgres app to ../hello and deploys it
+yon status hello     # sync, health and URL
+```
+
+It's at `https://hello.yon.localhost`, and YON's own UI at `https://yon.yon.localhost` (user `owner`). Certificates come from a local CA that `yon up` creates once in `~/.config/yon/ca`. Trust it once:
+
+```bash
+sudo trust anchor --store ~/.config/yon/ca/ca.crt   # Arch/Fedora; Debian: update-ca-certificates
+```
+
+`yon down` deletes the cluster. Built images and logins survive it.
+
+**A private copy instead of a fork** also needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for ArgoCD (only that repo, Contents read-only), saved before `yon up`. Input is hidden:
 
 ```bash
 (umask 077; mkdir -p ~/.config/yon && read -rsp 'token: ' T && printf %s "$T" > ~/.config/yon/github-token)
+```
+
+## Commands
+
+```bash
+yon add <repo>            # deploy any repo or GitHub starter, Dockerfile optional
+yon status [service]      # services per env: sync, health, tag, URL, attention flags (+ pods)
+yon project create <name> # isolated namespace + kubeconfig (Keycloak login)
 ```
 
 Day two, all of it git commits to `main` that ArgoCD syncs:
@@ -53,13 +87,6 @@ yon add <repo> --dry-run  # print the files YON would write
 yon rm <svc>              # delete a service (workload + DB claim; data stays on yon-pg)
 yon project list / rm     # projects, service counts, fullest quota
 yon config set project <p> # default --project; YON_PROJECT works too. `-o json` on read commands
-```
-
-On k3s, apps are served at `http://<name>.home` (LAN names). On the Kind sandbox they're at `https://<name>.yon.localhost`, with certs from cert-manager signed by a local CA that `yon up` creates once in `~/.config/yon/ca` (plain `http://...:8080` redirects there). Trust it once:
-
-```bash
-curl --cacert ~/.config/yon/ca/ca.crt https://<name>.yon.localhost/
-sudo trust anchor --store ~/.config/yon/ca/ca.crt   # system + browsers (Arch/Fedora; Debian: update-ca-certificates)
 ```
 
 ## How it works
@@ -97,26 +124,6 @@ Rerunning `yon add` on an existing service rebuilds it; if the source moved, the
 
 `https://yon.home` on k3s (`https://yon.yon.localhost` on the Kind sandbox): every service with its environments, health, tags and URLs, and deploys from the browser. Log in with Keycloak; users see the platforms their `<platform>-viewer`, `-member` or `-admin` group gives them, members and admins deploy into their platform's projects, and `yon-admins` see and deploy everything. It's `yon serve` behind oauth2-proxy (`addons/yon-system/yon-ui/`); deploys run as Jobs in `yon-system` and need the write-scoped push token (`~/.config/yon/github-push-token`, Contents read/write, only the repo that holds your platforms) at `yon up`. Without it the UI is read-only.
 
-## k3s
-
-For a machine that is always on: `yon up --target k3s` (sticky). The host's k3s config, addons and platforms live in a repo of their own; point `YON_HOMELAB` (or `~/.config/yon/homelab`) at its checkout. It needs `clusters/k3s.yaml`, `k3s.yaml` and `k3s-registries.yaml`, and reads these charts the way `docs/business-template` does. `--target kind` switches to the sandbox; only one runs at a time, since both want host 8080 (k3s also takes :80) and `127.0.0.1:443`, so stop k3s (`k3s-killall.sh`) before `yon up --target kind`, and `yon down` Kind before going back. `yon down` refuses on k3s (it's systemd's).
-
-YON never runs sudo. On the first `yon up --target k3s` it prints what to run and exits; rerun it after each step:
-
-1. Move any old data dir aside first: a fresh k3s on an existing `/var/lib/rancher/k3s` boots the old cluster state (`sudo mv /var/lib/rancher/k3s /var/lib/rancher/k3s.old`).
-2. Install k3s (`curl -sfL https://get.k3s.io | sh -`), then the config yon prints: `k3s.yaml` (rendered to `~/.config/yon/k3s/config.yaml`) and `k3s-registries.yaml` into `/etc/rancher/k3s/`, then `sudo systemctl restart k3s`. YON merges `/etc/rancher/k3s/k3s.yaml` into `~/.kube/config` as context `k3s` (previous file kept as `config.bak`).
-3. Once ingress-nginx is up (https on 8443, hostNetwork): `127.0.0.1 keycloak.yon.localhost` in `/etc/hosts`, and `443 -> 8443` redirects for `127.0.0.1` and the host's fixed `10.88.0.1` (a dummy interface) as a `*nat` block at the top of `/etc/ufw/before.rules` (yon up prints it), then `sudo ufw reload`. A reload can add the rules twice; harmless.
-
-ufw's FORWARD policy must allow the pod and service CIDRs (`10.42.0.0/16`, `10.43.0.0/16`).
-
-## Cloud
-
-`yon up --target cloud` runs one business's YON on one VM (`clusters/cloud.yaml`): its domain from `YON_DOMAIN`, its one platform from `YON_PLATFORM` (env, or files of those names in `~/.config/yon`). `yon add` gives a service the host `<name>.<domain>`, with the same `<project>-<svc>` name a k3s service gets under `.home`, over https with a Let's Encrypt certificate. App namespaces enforce Pod Security `restricted`, so the chart gives every container (init containers, sidecars and jobs too) `runAsNonRoot`, uid/gid/fsGroup `65532`, no privilege escalation, no capabilities and the `RuntimeDefault` seccomp profile. A service's own `securityContext` (`service.pod` or a container's) wins, but must stay within `restricted`. What that means for an image:
-
-- It must work as an arbitrary non-root uid: its files readable by any user, and anything it writes outside `/tmp` goes on a volume (fsGroup 65532 makes it writable). The `yon new` starter's images (numeric `USER`, root-owned read-only app files) already do.
-- Railpack-built images (no Dockerfile) set no `USER` and run as root elsewhere; on cloud they run as 65532, which works while the app only reads its own files under `/app`.
-- Root filesystems stay writable (no `readOnlyRootFilesystem`), and an app that needs root, a capability or a host path is refused.
-
 ## Platforms and projects
 
 A platform is one user's or business's space; a project is one product inside it, with its own namespace, RBAC, quota and network policies on the shared cluster. The repo mirrors that: `platforms/<platform>/projects/<project>/project.yaml`, its services under `services/<svc>/`. See `GLOSSARY.md`.
@@ -125,7 +132,7 @@ On k3s every platform but `sandbox` syncs, so a new platform is just a directory
 
 ## Sign-in
 
-One identity for everything: Keycloak at `https://keycloak.yon.localhost` (realm `yon`). `yon up` creates the user `jabril` (plus the fixtures `alice` and `bob` on the Kind sandbox only); the password is `YON_USER_PASSWORD` in `~/.config/yon/keycloak.env`. Keycloak groups decide what you get:
+One identity for everything: Keycloak at `https://keycloak.yon.localhost` (realm `yon`). `yon up` creates the user `owner` (plus the fixtures `alice` and `bob` on the Kind sandbox only); the password is `YON_USER_PASSWORD` in `~/.config/yon/keycloak.env`. Keycloak groups decide what you get:
 
 | Group | kubectl | ArgoCD (`https://argocd.yon.localhost`) | Grafana (`https://grafana.yon.localhost`) |
 |:--|:--|:--|:--|
@@ -138,7 +145,7 @@ There are three different passwords, one per login:
 
 | Login | Where | User | Password |
 |:--|:--|:--|:--|
-| Keycloak users (use this) | ArgoCD and Grafana: the **Keycloak** button, not the username/password form | `jabril` (Kind: also `alice`, `bob`) | `grep YON_USER_PASSWORD ~/.config/yon/keycloak.env` |
+| Keycloak users (use this) | ArgoCD and Grafana: the **Keycloak** button, not the username/password form | `owner` (Kind: also `alice`, `bob`) | `grep YON_USER_PASSWORD ~/.config/yon/keycloak.env` |
 | ArgoCD break-glass | ArgoCD's username/password form (only accepts `admin`) | `admin` | `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` |
 | Keycloak console | `https://keycloak.yon.localhost/admin` | `admin` | `grep KEYCLOAK_ADMIN_PASSWORD ~/.config/yon/keycloak.env` |
 
@@ -178,6 +185,10 @@ tests/e2e.sh                                                         # kuttl: th
 - **Repo-link deploys for anyone**: secrets from `.env.example`, Postgres from compose, clear build errors; self-serve waits for per-user projects with quotas.
 - **Businesses on YON**: each in its own AWS account, deferred until the first one ([ADR 0003](docs/adr/0003-business-tenancy.md)).
 
+## Security
+
+Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
+
 ## License
 
-Apache 2.0
+Copyright 2026 Jabril Mahamud. [Apache 2.0](LICENSE).

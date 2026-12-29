@@ -23,6 +23,7 @@ Thumbs.db
 docs/*
 !docs/adr/
 !docs/architecture.md
+!docs/k3s.md
 !docs/agents/
 !docs/business-template/
 

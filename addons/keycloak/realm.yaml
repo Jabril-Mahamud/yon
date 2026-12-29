@@ -46,11 +46,11 @@ data:
       "users": [
         {
           "id": "8f4c87bb-f58d-5ba9-a8dd-8b2195cd112d",
-          "username": "jabril",
+          "username": "owner",
           "enabled": true,
-          "email": "jabril@yon.localhost",
+          "email": "owner@yon.localhost",
           "emailVerified": true,
-          "firstName": "Jabril",
+          "firstName": "Owner",
           "lastName": "YON",
           "credentials": [
             {

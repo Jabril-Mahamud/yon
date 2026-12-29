@@ -137,4 +137,4 @@ One: every cluster tracks `main` (one branch since 2026-12).
 ## Constraints that shape it
 
 - **Single node**: no HA; a restart takes everything down and back together.
-- **Private repo**: ArgoCD reads it with a read-only PAT (`yon-repo-creds`); no token, no cluster.
+- **The repo is the state**: every deploy is a commit, so each install needs a repo it can push to (`scripts/use-fork.sh`). ArgoCD reads a private one with a read-only PAT (`yon-repo-creds`).

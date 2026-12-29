@@ -24,4 +24,4 @@ commands:
       if as alice auth can-i create deployments -n team-beta; then exit 1; fi
       if as alice auth can-i get secrets -n kube-system; then exit 1; fi
       as bob auth can-i create deployments -n team-beta
-      as jabril auth can-i '*' '*' --all-namespaces
+      as owner auth can-i '*' '*' --all-namespaces
