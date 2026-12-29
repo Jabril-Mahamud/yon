@@ -83,7 +83,7 @@ done
 check "yon-ui: runs and deploys with the pinned release, not Kind's e2e tag" \
   ".[] | select(.metadata.name == \"yon-ui\") | .spec.sources[0].helm.valuesObject.service.deployment.containers.api | .image.ref == \"$UI_REF\" and (.env | from_entries | .YON_IMAGE == \"$UI_REF\")"
 check "yon-ui: a Job builds that tag into the cloud registry" \
-  ".[] | select(.kind == \"Job\" and .metadata.name == \"yon-ui-build-${UI_REF##*:}\") | .metadata.namespace == \"yon-system\" and (.spec.template.spec.containers[0] | (.env | map(select(.value != null)) | from_entries | .TAG == \"${UI_REF##*:}\") and (.command[2] | test(\"name=yon-registry:5000/yon-ui:\\\\\$TAG,push=true\")))"
+  ".[] | select(.kind == \"Job\" and .metadata.name == \"yon-ui-build-${UI_REF##*:}\") | .metadata.namespace == \"yon-system\" and (.spec.template.spec.containers[0] | (.env | map(select(.value != null)) | from_entries | .TAG == \"${UI_REF##*:}\") and (.command[2] | test(\"name=yon-registry:5001/yon-ui:\\\\\$TAG,push=true\")))"
 check "yon-ui's proxy trusts the system roots (Let's Encrypt has no ca.crt)" \
   '.[] | select(.metadata.name == "yon-ui") | [.spec.sources[0].helm.valuesObject.service.deployment.containers.proxy.args[] | select(startswith("--provider-ca-file"))] == []'
 if grep -q 'name: yon-git-read' scripts/kind-up.sh; then
@@ -173,6 +173,17 @@ check "ingress-nginx: Kind's chart on the host network, no host ports, node pinn
   ". as \$a | $(yq -c .spec.source addons/ingress-nginx.yaml) as \$k | \$a[] | select(.metadata.name == \"ingress-nginx\") | .spec.source | .chart == \$k.chart and .targetRevision == \$k.targetRevision and (.helm.valuesObject.controller | .hostNetwork == true and .dnsPolicy == \"ClusterFirstWithHostNet\" and .service.type == \"ClusterIP\" and .extraArgs == {\"publish-status-address\": \"acme.example\"} and (has(\"hostPort\") or has(\"nodeSelector\") | not))"
 check "registry: yon-registry on the ClusterIP cloud-init's registries.yaml mirrors to" \
   ".[] | select(.kind == \"Service\" and .metadata.name == \"yon-registry\") | .metadata.namespace == \"yon-system\" and (\"http://\" + .spec.clusterIP + \":5000\") == $(yq -c '.mirrors["localhost:5001"].endpoint[0]' <<<"$REGISTRIES")"
+
+# The build path: pulls need no login, so that port can't write; pushes need buildkitd's certificate
+check "registry: the node's port is read-only, the push port takes certificates only" \
+  '.[] | select(.kind == "ConfigMap" and .metadata.name == "registry") | .data | (."read.yml" | test("readonly: \\{ enabled: true \\}") and test(":5000")) and (."push.yml" | test("clientcas: ") and test(":5001"))'
+check "registry: the read process mounts the store read-only" \
+  '.[] | select(.kind == "Deployment" and .metadata.name == "registry") | .spec.template.spec.containers[] | select(.args == ["/etc/registry/read.yml"]) | .volumeMounts[] | select(.name == "data") | .readOnly == true'
+check "registry: only buildkitd reaches the push port" \
+  '.[] | select(.kind == "NetworkPolicy" and .metadata.name == "registry") | [.spec.ingress[] | select(any(.ports[]; .port == 5001)) | .from] == [[{"podSelector":{"matchLabels":{"app":"buildkitd"}}}]]'
+check "builds reach DNS, the registry and public web ports, nothing private" \
+  '.[] | select(.kind == "NetworkPolicy" and .metadata.name == "buildkitd-egress") | .spec.policyTypes == ["Egress"] and ([.spec.egress[].to[] | select(.ipBlock) | .ipBlock] == [{"cidr":"0.0.0.0/0","except":["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10","169.254.0.0/16"]}]) and ([.spec.egress[] | select(any(.to[]; .ipBlock)) | .ports[].port] == [80,443])'
+check "the root leaves buildkitd to the overlay" '.spec.source.directory.exclude | test("yon-system/buildkit.yaml")' "$ROOT"
 
 # The business repo (optional): its argocd/ dir syncs itself; backups from $YON_HOME files
 for re in 'setting YON_BUSINESS_REPO business-repo' 'argocd.argoproj.io/secret-type: repository' \

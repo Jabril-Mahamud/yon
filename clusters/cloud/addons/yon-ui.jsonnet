@@ -38,7 +38,7 @@ local values = std.mergePatch(kind, { service: { deployment: { containers: {
       name: 'yon-ui-build-' + tag,
       namespace: 'yon-system',
       annotations: {
-        // After buildkitd and the registry (2)
+        // After buildkitd and the registry (4)
         'argocd.argoproj.io/sync-wave': '7',
         // A Job's template is immutable: an edit here recreates it (and rebuilds)
         'argocd.argoproj.io/sync-options': 'Force=true,Replace=true',
@@ -59,9 +59,11 @@ local values = std.mergePatch(kind, { service: { deployment: { containers: {
           command: ['sh', '-c', |||
             set -eu
             git clone -q -b main "$YON_REPO" /tmp/yon && cd /tmp/yon && git checkout -q "$TAG"
-            exec buildctl --addr tcp://buildkitd.yon-system:1234 build --frontend dockerfile.v0 \
+            exec buildctl --addr tcp://buildkitd.yon-system:1234 \
+              --tlscacert /etc/buildkit-tls/ca.crt --tlscert /etc/buildkit-tls/tls.crt --tlskey /etc/buildkit-tls/tls.key \
+              build --frontend dockerfile.v0 \
               --local context=. --local dockerfile=. \
-              --output "type=image,name=yon-registry:5000/yon-ui:$TAG,push=true"
+              --output "type=image,name=yon-registry:5001/yon-ui:$TAG,push=true"
           |||],
           env: [
             { name: 'YON_REPO', value: repo },
@@ -74,7 +76,9 @@ local values = std.mergePatch(kind, { service: { deployment: { containers: {
             { name: 'GIT_CONFIG_VALUE_0', value: '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' },
           ],
           resources: { limits: { memory: '256Mi' } },
+          volumeMounts: [{ name: 'buildkit-tls', mountPath: '/etc/buildkit-tls', readOnly: true }],
         }],
+        volumes: [{ name: 'buildkit-tls', secret: { secretName: 'buildkit-client' } }],
       } },
     },
   },

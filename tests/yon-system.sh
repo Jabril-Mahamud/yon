@@ -31,6 +31,11 @@ BK='.[] | select(.kind == "Deployment" and .metadata.name == "buildkitd")'
 check "buildkitd in yon-system, 1 replica" "$BK | .metadata.namespace == \"yon-system\" and .spec.replicas == 1"
 check "buildkitd image pinned (no latest)" "$BK | .spec.template.spec.containers[0].image | test(\"^moby/buildkit:v[0-9]\")"
 check "buildkitd listens on tcp 1234" "$BK | .spec.template.spec.containers[0].args | index(\"--addr\") as \$i | .[\$i + 1] == \"tcp://0.0.0.0:1234\""
+# Whoever drives buildkitd can push any image: clients need a certificate from a CA of its own
+check "buildkitd asks clients for a certificate" "$BK | .spec.template.spec | (.containers[0].args | index(\"--tlscacert=/etc/buildkit-tls/ca.crt\") and index(\"--tlskey=/etc/buildkit-tls/tls.key\")) and any(.volumes[]; .secret.secretName == \"buildkitd-tls\")"
+check "buildkitd's CA is its own, namespaced: no ClusterIssuer can sign a client" '[.[] | select(.kind == "Certificate") | .spec.issuerRef | [.name, (.kind // "Issuer")]] | unique == [["buildkit-ca","Issuer"],["buildkit-selfsigned","Issuer"]]'
+check "the client certificate is for clients only, the server's for servers" '[.[] | select(.kind == "Certificate" and .spec.isCA != true) | [.spec.secretName, .spec.usages]] | sort == [["buildkit-client",["client auth"]],["buildkitd-tls",["server auth"]]]'
+check "only yon-system pods reach buildkitd" '.[] | select(.kind == "NetworkPolicy") | .metadata.namespace == "yon-system" and .spec.podSelector.matchLabels == {"app":"buildkitd"} and .spec.ingress == [{"from":[{"podSelector":{}}],"ports":[{"port":1234,"protocol":"TCP"}]}]'
 check "Service buildkitd:1234" '[.[] | select(.kind == "Service" and .metadata.name == "buildkitd") | .spec.ports[].port] == [1234]'
 check "buildkitd.toml: both registry names plain http" '.[] | select(.kind == "ConfigMap") | .data["buildkitd.toml"] | test("yon-registry:5000") and test("localhost:5001") and test("http = true")'
 check "every object sync-waved under metadata.annotations" 'all(.metadata.annotations["argocd.argoproj.io/sync-wave"] != null)'

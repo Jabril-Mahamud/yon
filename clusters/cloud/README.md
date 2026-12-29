@@ -62,7 +62,7 @@ You need: a domain whose DNS you control, a Tailscale account (your machine alre
 
 ## Status (2026-12-18)
 
-**Not yet run on a real VM, and not ready for the internet:** the registry and buildkitd accept unauthenticated connections from any pod, and ingress-nginx is archived upstream. The bring-up was rehearsed locally:
+**Not yet run on a real VM, and not ready for the internet:** ingress-nginx is archived upstream. The bring-up was rehearsed locally:
 
 **Rehearsed** (2026-12-18, `rancher/k3s` v1.37.4 in Docker at 4 CPUs and 10 GB, the stable channel a VM gets; domain `172.29.0.10.nip.io`, issuer `letsencrypt-staging`; no Tailscale):
 - `yon up --target cloud` wrote the user data. It passes `cloud-init schema`. k3s ran with its `config.yaml` and `registries.yaml`, then `yon up` fetched the kubeconfig as context `cloud` (through an `ssh` stand-in) and ran to the end;
