@@ -179,6 +179,7 @@ case "\$*" in
   # app-clients.sh's first real call: stop there, or let CLIENTS see the rest
   *"rollout status"*) [ -n "\$CLIENTS" ] ;;
   *"exec -i deploy/keycloak"*) cat >> "$H/clients" ;;
+  *" patch "*) cat > /dev/null ;; # unread stdin would be a SIGPIPE for jq
   *"-f -"*) cat >> "$H/log"; echo --- >> "$H/log" ;;
 esac
 SH
