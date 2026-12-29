@@ -1,0 +1,37 @@
+# One grouped PR per ecosystem a week at most, so CI mail stays rare. Helm charts,
+# manifest images and mise.toml aren't covered: scripts/check-versions.py watches them.
+# Security updates only come if they're turned on in the repo's settings; the second
+# group keeps those to one PR too.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 1
+    commit-message: { prefix: chore }
+    groups:
+      go: { patterns: ["*"] }
+      go-security: { applies-to: security-updates, patterns: ["*"] }
+  - package-ecosystem: npm
+    directories: [/web, /cmd/yon/internal/templates/fastapi-nextjs/frontend]
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 1
+    commit-message: { prefix: chore }
+    groups:
+      npm: { patterns: ["*"] }
+      npm-security: { applies-to: security-updates, patterns: ["*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 1
+    commit-message: { prefix: chore }
+    groups:
+      actions: { patterns: ["*"] }
+      actions-security: { applies-to: security-updates, patterns: ["*"] }
+  - package-ecosystem: docker
+    directories: [/, /cmd/yon/internal/templates/fastapi-nextjs/backend, /cmd/yon/internal/templates/fastapi-nextjs/frontend]
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 1
+    commit-message: { prefix: chore }
+    groups:
+      docker: { patterns: ["*"] }
