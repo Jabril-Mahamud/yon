@@ -1,0 +1,293 @@
+# Nightly clean-up of yon-registry: every deploy pushes an image under a new tag,
+# and local-path doesn't enforce the volume's 20Gi, so without this the VM's disk
+# fills and takes the database with it.
+#
+# Kept: each repository's newest KEEP tags, every image anything in the cluster
+# references (a Deployment's old ReplicaSets included, so rollbacks work), every
+# tag of an app ArgoCD hasn't synced (git may pin one the cluster doesn't show
+# yet), and all of yon-ui.
+#
+# Sweeping while an image is pushed can delete a layer that push relies on. ArgoCD
+# would undo stopping the registry, so the clean-up stops the pushers: only Jobs in
+# yon-system can drive buildkitd, and buildkitd alone can push. It waits until no
+# such Job runs and holds a ResourceQuota that refuses new ones. The quota belongs
+# to the clean-up's own Job: if that dies without lifting it, Kubernetes deletes it
+# with the Job (ttlSecondsAfterFinished). Pulls work throughout.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: registry-gc
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+---
+# What's in use, cluster-wide. No Secrets, nothing writable
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: registry-gc
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets, controllerrevisions]
+    verbs: [list]
+  - apiGroups: [batch]
+    resources: [cronjobs, jobs]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: registry-gc
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: registry-gc }
+subjects:
+  - { kind: ServiceAccount, name: registry-gc, namespace: yon-system }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: registry-gc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: registry-gc
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: registry-gc }
+subjects:
+  - { kind: ServiceAccount, name: registry-gc, namespace: yon-system }
+---
+# The quota that holds deploys back. RBAC can't name-limit create
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: registry-gc
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+rules:
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [resourcequotas]
+    resourceNames: [registry-gc]
+    verbs: [get, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: registry-gc
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: registry-gc }
+subjects:
+  - { kind: ServiceAccount, name: registry-gc, namespace: yon-system }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry-gc
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+data:
+  # Hold deploys back, then list what's in use. tests/registry-gc.sh runs both scripts
+  gate.sh: |
+    set -eu
+    W=${WORK:-/work}
+    lift() { kubectl -n yon-system delete resourcequota registry-gc --ignore-not-found --wait=false; }
+    # Jobs that haven't finished, and pods that outlive a deleted one. `|| exit`:
+    # set -e is off inside an if, and a failed list must not read as "none"
+    building() {
+      kubectl -n yon-system get jobs -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.conditions[*].type}{"\n"}{end}' > "$W/jobs" || exit 1
+      kubectl -n yon-system get pods -l batch.kubernetes.io/job-name --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+        -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' > "$W/pods" || exit 1
+      cat "$W/jobs" "$W/pods" | grep -vE ' (Complete|Failed)( |$)|^registry-gc-'
+    }
+    trap '[ $? = 0 ] || lift' EXIT
+    lift
+    tries=0
+    while :; do
+      if ! building; then
+        kubectl create -f - <<YAML
+    apiVersion: v1
+    kind: ResourceQuota
+    metadata:
+      name: registry-gc
+      namespace: yon-system
+      ownerReferences: [{ apiVersion: batch/v1, kind: Job, name: "$JOB_NAME", uid: "$JOB_UID" }]
+    spec: { hard: { count/jobs.batch: "0" } }
+    YAML
+        # Enforced once the API server has seen it and its usage is counted
+        until [ -n "$(kubectl -n yon-system get resourcequota registry-gc -o jsonpath='{.status.hard}')" ]; do sleep 1; done
+        sleep 5
+        building || break # one may have started just before
+        lift
+      fi
+      tries=$((tries + 1))
+      [ "$tries" -lt 12 ] || { echo "a build has been running for an hour: nothing cleaned" >&2; exit 1; }
+      sleep 300
+    done
+    # To a file first: a pipe would hide kubectl failing on one of the kinds
+    kubectl get pods,deployments,replicasets,statefulsets,daemonsets,controllerrevisions,cronjobs,jobs -A -o jsonpath='{..image}' > "$W/images"
+    tr ' ' '\n' < "$W/images" | { grep '^localhost:5001/' || true; } | sort -u > "$W/in-use"
+    kubectl -n argocd get applications.argoproj.io -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.sync.status}{"\n"}{end}' > "$W/apps"
+    { grep -v ' Synced$' "$W/apps" || true; } | cut -d' ' -f1 > "$W/unsynced"
+    echo "$(wc -l < "$W/in-use") images in use, $(wc -l < "$W/unsynced") apps not synced"
+  # Drop old tags, then the manifests only they used, then let the registry sweep
+  # the blobs nothing references. Never `garbage-collect --delete-untagged`: images
+  # here are OCI indexes, their children are untagged, and distribution 2.8 would
+  # delete them under a tagged index
+  prune.sh: |
+    set -eu
+    W=${WORK:-/work}
+    V2=${ROOT:-/var/lib/registry}/docker/registry/v2
+    # At least yon-ui always runs, so an empty list is a failure, not "nothing in use"
+    [ -s "$W/in-use" ] || { echo "no images in use listed: refusing to prune" >&2; exit 1; }
+    [ -e "$W/unsynced" ] || { echo "no list of unsynced apps: refusing to prune" >&2; exit 1; }
+    KEEPS=$W/keeps; REACH=$W/reach; : > "$KEEPS"; : > "$REACH"
+    held() { # repo: keep every tag. An app's images are <app> or <app>-<component>
+      [ "$1" != yon-ui ] || return 0
+      while read -r app; do
+        case $1 in "$app"|"$app"-*) return 0 ;; esac
+      done < "$W/unsynced"
+      return 1
+    }
+    cd "$V2/repositories"
+    # shortcut: top-level repos only (all yon makes); a nested a/b is left alone
+    for repo in *; do
+      t=$repo/_manifests/tags
+      [ -d "$t" ] || continue
+      n=0
+      # Newest push first: a tag's current/link is rewritten on each push
+      for link in $(ls -t "$t"/*/current/link); do
+        tag=${link#"$t"/}; tag=${tag%/current/link}
+        d=$(cat "$link"); n=$((n + 1))
+        # In use as repo:tag, repo@digest or repo:tag@digest
+        if [ "$n" -le "$KEEP" ] || held "$repo" || grep -qxF "localhost:5001/$repo:$tag" "$W/in-use" \
+          || grep -qF "localhost:5001/$repo:$tag@" "$W/in-use" || grep -q "^localhost:5001/$repo[:@].*$d\$" "$W/in-use"; then
+          echo "$repo $d" >> "$KEEPS"; echo "keep   $repo:$tag"
+        else
+          echo "delete $repo:$tag"; rm -rf "${t:?}/${tag:?}"
+        fi
+      done
+      # Every digest in use keeps its manifest, tagged or not
+      { grep "^localhost:5001/$repo[:@]" "$W/in-use" || true; } | { grep -o 'sha256:[0-9a-f]\{64\}$' || true; } | sed "s|^|$repo |" >> "$KEEPS"
+    done
+    # Mark: each kept manifest, plus every digest it lists (an index's children)
+    while read -r repo d; do
+      h=${d#sha256:}
+      echo "$repo $d" >> "$REACH"
+      f=$V2/blobs/sha256/$(echo "$h" | cut -c1-2)/$h/data
+      [ -f "$f" ] || continue
+      { grep -o 'sha256:[0-9a-f]\{64\}' "$f" || true; } | sed "s|^|$repo |" >> "$REACH"
+    done < "$KEEPS"
+    for r in */_manifests/revisions/sha256/*; do
+      [ -d "$r" ] || continue
+      repo=${r%%/_manifests/*}; h=${r##*/}
+      grep -qxF "$repo sha256:$h" "$REACH" && continue
+      echo "drop   $repo@sha256:$h"; rm -rf "${r:?}"
+    done
+    # No registry restart: neither process has a blob cache (registry.yaml)
+    ${GC:-registry garbage-collect /etc/docker/registry/config.yml}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: registry-gc
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  schedule: "43 4 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # An hour's wait for running builds, then the sweep
+      activeDeadlineSeconds: 7200
+      # Also how long deploys can stay blocked after a crash. Above KubeJobFailed's 15m
+      ttlSecondsAfterFinished: 1800
+      template:
+        metadata:
+          labels: { app: registry-gc }
+        spec:
+          serviceAccountName: registry-gc
+          restartPolicy: Never
+          securityContext:
+            seccompProfile: { type: RuntimeDefault }
+          volumes:
+            - { name: scripts, configMap: { name: registry-gc } }
+            # Memory: on a full disk, a half-written keep list would delete images
+            - { name: work, emptyDir: { medium: Memory, sizeLimit: 64Mi } }
+            - { name: data, persistentVolumeClaim: { claimName: registry } }
+          initContainers:
+            - name: gate
+              image: &kubectl bitnami/kubectl@sha256:0f8dfc72d1fd8731347148ad1cb821c5053af1defea41d1500b37e5af9d61316
+              command: [sh, /scripts/gate.sh]
+              env:
+                - name: JOB_NAME
+                  valueFrom: { fieldRef: { fieldPath: "metadata.labels['batch.kubernetes.io/job-name']" } }
+                - name: JOB_UID
+                  valueFrom: { fieldRef: { fieldPath: "metadata.labels['batch.kubernetes.io/controller-uid']" } }
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts }
+                - { name: work, mountPath: /work }
+              securityContext: &restricted
+                runAsUser: 1001
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              resources:
+                limits: { memory: 256Mi }
+            - name: prune
+              # The registry's own image (registry.yaml): its garbage-collect, and busybox
+              image: registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+              # Never fails the pod: `lift` must still run, and reports it
+              command: [sh, -c, 'sh /scripts/prune.sh || touch /work/failed']
+              env:
+                - { name: KEEP, value: "5" }
+              volumeMounts:
+                - { name: scripts, mountPath: /scripts }
+                - { name: work, mountPath: /work }
+                - { name: data, mountPath: /var/lib/registry }
+              # Root because the registry writes its files as root; owning them is all it needs
+              securityContext:
+                runAsUser: 0
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                limits: { memory: 512Mi }
+          containers:
+            - name: lift
+              image: *kubectl
+              command:
+                - sh
+                - -ec
+                - |
+                  kubectl -n yon-system delete resourcequota registry-gc --ignore-not-found --wait=false
+                  [ ! -e /work/failed ] || { echo "the prune failed: see its log" >&2; exit 1; }
+              volumeMounts: [{ name: work, mountPath: /work }]
+              securityContext: *restricted
+              resources:
+                limits: { memory: 128Mi }
