@@ -55,6 +55,11 @@ func runAdd(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if !addDryRun {
+		if err := checkBuild(); err != nil {
+			return err
+		}
+	}
 	src, cleanup, err := source(args[0])
 	if err != nil {
 		return err
@@ -123,7 +128,7 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	// Before the push, so OIDC_CLIENT_SECRET is there when ESO first syncs.
-	if svc.Auth {
+	if svc.Auth && internal.Target() != "server" {
 		if err := internal.AppClients(root, dir); err != nil {
 			return err
 		}
@@ -132,6 +137,9 @@ func runAdd(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	fmt.Printf("service %s deploying, run `yon status` to check status\n", svc.Name)
+	if svc.Auth && internal.Target() == "server" {
+		fmt.Println("it has a login: its pods wait until `yon up`, in the YON checkout, registers it with this site's Keycloak")
+	}
 	return nil
 }
 
@@ -149,7 +157,8 @@ func joinSite(svc *internal.Service, serviceYAML string) error {
 	}
 	y := string(b)
 	svc.Auth = internal.ServiceKey(y, "auth") == "true"
-	if err := checkAuth(svc.Auth); err != nil {
+	// A server registers the login on its next yon up, which runAdd says
+	if err := checkAuth(svc.Auth); err != nil && internal.Target() != "server" {
 		return err
 	}
 	containers := []string{"app"}
@@ -360,10 +369,25 @@ func dryRun(svc internal.Service, dir string, exists bool, write func(string, in
 	})
 }
 
-// checkAuth: the chart refuses auth on k3s's plain-http *.home hosts.
+// checkBuild: a server pulls from its own registry, which takes pushes from its own
+// buildkitd only. Built here, the image would never reach it.
+// shortcut: no CLI builds for a server; port-forward its buildkitd, with the client
+// certificate, when the UI (GitHub repos only) isn't enough.
+func checkBuild() error {
+	if internal.Target() == "server" && os.Getenv("YON_BUILDKIT") == "" {
+		return fmt.Errorf("a server builds its own images: deploy the repo from https://yon.%s instead", internal.ServerDomain())
+	}
+	return nil
+}
+
+// checkAuth: the chart refuses auth on k3s's plain-http *.home hosts, and a business's
+// repo has no app-clients.sh to register a login with.
 func checkAuth(auth bool) error {
 	if auth && internal.Target() == "k3s" {
 		return fmt.Errorf("--auth needs TLS, and k3s services are plain http on <name>.home")
+	}
+	if auth && internal.Target() == "server" {
+		return fmt.Errorf("--auth can't register a login from here: add it without, set `auth: true` and the secret OIDC_CLIENT_SECRET in its service.yaml, push, then run `yon up` in the YON checkout")
 	}
 	return nil
 }

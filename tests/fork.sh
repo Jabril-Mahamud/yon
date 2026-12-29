@@ -41,7 +41,7 @@ git remote set-url origin git@github.com:acme/yon.git
 scripts/use-fork.sh >/dev/null
 ok "no manifest Kind syncs still names upstream" no grep -rqF "$UPSTREAM" addons clusters/kind.yaml
 ok "every one of them names the fork" [ "$(grep -rhF $W addons clusters/kind.yaml | wc -l)" = "$(git grep -hF "$UPSTREAM" HEAD -- addons clusters/kind.yaml | wc -l)" ]
-ok "server, charts and the business template keep reading upstream" git diff --quiet -- charts clusters/server.yaml clusters/server docs
+ok "the server profile and charts keep reading upstream" git diff --quiet -- charts clusters/server.yaml clusters/server docs
 ok "still valid YAML" yq . clusters/kind.yaml addons/services.yaml addons/yon-system/yon-ui.yaml
 BEFORE=$(git diff | sha1sum); scripts/use-fork.sh >/dev/null
 ok "a second run changes nothing" [ "$BEFORE" = "$(git diff | sha1sum)" ]

@@ -10,12 +10,18 @@
 
 ## Settings
 
+A server reads two repos: this one for YON itself, at a release tag, and **the business's own repo** for its `platforms/`, at `main`. Start that one from the [template](../../docs/business-template/README.md) first. So there are two checkouts:
+
+- `yon up` runs in the **YON checkout** (its scripts bring the server up);
+- `yon project create`, `yon secret`, `yon rm` and the rest run in the **business's checkout**, on `main`. They refuse the YON one.
+
 One file each in `$YON_HOME`, or the environment variable. Never in git. `yon up` checks every value and stops at a bad one.
 
 | File | Env | Meaning | Default |
 |:--|:--|:--|:--|
 | `domain` | `YON_DOMAIN` | apps live at `<name>.<domain>` | required |
-| `platform` | `YON_PLATFORM` | the business's platform | required |
+| `platform` | `YON_PLATFORM` | the business's platform: `platforms/<platform>/` in its repo | required |
+| `repo` | `YON_REPO_URL` | https git URL of the business's repo. Not the YON repo or its URL in another spelling | required |
 | `site` | `YON_SITE` | which settings folder this place uses: `<service>/<site>/values.yaml` | `local` |
 | `issuer` | `YON_ISSUER` | `letsencrypt`, `letsencrypt-staging` (a first try: no rate limits, untrusted certs, so logins fail) or `yon-ca` (your own CA) | `letsencrypt` |
 | `acme-email` | `YON_ACME_EMAIL` | the owner's email, and where Let's Encrypt writes | required; `owner@<domain>` with `yon-ca` |
@@ -27,14 +33,16 @@ Start every site with a `YON_HOME` and a kubeconfig of its own, because each one
 ```sh
 export YON_HOME=~/.config/yon-<platform> KUBECONFIG=~/.config/yon-<platform>/kubeconfig
 mkdir -p $YON_HOME && cd $YON_HOME
-echo <domain> > domain; echo <platform> > platform
-(umask 077; read -rsp 'read token: ' T; printf %s "$T" > github-token)        # only for a private YON repo: Contents read-only
-(umask 077; read -rsp 'push token: ' T; printf %s "$T" > github-push-token)   # optional: deploys from the UI
+echo <domain> > domain; echo <platform> > platform; echo https://github.com/<business>/<repo>.git > repo
+# Tokens, each fine-grained and for one repo:
+(umask 077; read -rsp 'repo token: ' T; printf %s "$T" > repo-token)          # the business's repo, if private: Contents read-only
+(umask 077; read -rsp 'push token: ' T; printf %s "$T" > github-push-token)   # the business's repo, for deploying apps: Contents read/write
+(umask 077; read -rsp 'read token: ' T; printf %s "$T" > github-token)        # only for a private copy of the YON repo: Contents read-only
 ```
 
-Optional, also read on every `yon up`:
-- **Backups** (strongly advised; `yon up` warns while they're off): `backup-s3/` with `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` and `GPG_PUBLIC_KEY` files ([server-backups](../../docs/agents/server-backups.md)).
-- **Business repo** ([template](../../docs/business-template/README.md)): `echo <https url> > business-repo`, plus `business-token` (read-only) if it's private. `yon up` adds the ArgoCD repo secret and an Application `business` that syncs its `argocd/` dir with this server's settings.
+The push token also clones the app's repo, so a private one needs read access added to it.
+
+**Backups** are optional, also read on every `yon up` (strongly advised; `yon up` warns while they're off): `backup-s3/` with `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `ACCESS_SECRET_KEY` and `GPG_PUBLIC_KEY` files ([server-backups](../../docs/agents/server-backups.md)).
 
 ## In the cloud
 
@@ -84,9 +92,9 @@ A machine the internet can reach on port 80 can use `letsencrypt` instead, and o
 
 ## Both (hybrid)
 
-Two servers, one business repo. Each is a complete YON of its own: its own Keycloak, databases, secrets and backups. Nothing is shared or copied between them but git.
+Two servers, one `repo`. Each is a complete YON of its own: its own Keycloak, databases, secrets and backups. Nothing is shared or copied between them but git.
 
-- **One site name each.** Same `platform` and `business-repo`, a different `domain` and `site` (say `cloud` and `office`), and a `YON_HOME` and `KUBECONFIG` each. `yon up` refuses to bring one site up on the other's cluster.
+- **One site name each.** Same `platform` and `repo`, a different `domain` and `site` (say `cloud` and `office`), and a `YON_HOME` and `KUBECONFIG` each. `yon up` refuses to bring one site up on the other's cluster.
 - **A service runs where it has a folder.** `service.yaml` is shared; `<service>/<site>/values.yaml` holds that place's hosts and image. With both folders it runs at both, with one at one. Projects (`project.yaml`) exist at both.
 - **Take a service off a site with `yon rm`**, run against that site. Deleting its folder by hand makes ArgoCD drop the app but leaves the app's pods and database running, on purpose: a bad commit can't delete data.
 - **Each builds its own images** into its own registry, so deploy to each site.
@@ -94,7 +102,7 @@ Two servers, one business repo. Each is a complete YON of its own: its own Keycl
 
 ## Releases
 
-[`release`](release) holds one tag of this repo. Addons, charts and the YON UI image all come from it, so nothing merged here reaches a server until you say so. Only the business's own `platforms/` files are read from `main`.
+[`release`](release) holds one tag of this repo. Addons, charts and the YON UI image all come from it, so nothing merged here reaches a server until you say so. Only the business's `platforms/` is read from `main`, of its own repo.
 
 To upgrade, check out the newer tag in your YON checkout and run `yon up --target server`. `YON_RELEASE=<tag or commit>` overrides the file for a rehearsal.
 
@@ -120,9 +128,19 @@ To upgrade, check out the newer tag in your YON checkout and run `yon up --targe
   echo "$(tailscale ip -4 <vm>) keycloak.<domain>" | sudo tee -a /etc/hosts
   ```
 
+## Deploying apps
+
+Images are built on the server, whose registry takes pushes from its own builder only. So apps go in through the UI, at `https://yon.<domain>`; `yon add` and `yon new` on your machine are refused.
+
+1. The first project, from the business's checkout: `yon project create <project>`. The UI's *New project* form works once one exists.
+2. Deploy the app's GitHub repo into it from the UI. The Job commits to the business's repo and ArgoCD does the rest.
+3. For a Keycloak login, add `auth: true` and the secret `OIDC_CLIENT_SECRET` to its `service.yaml`, push, then run `yon up` in the YON checkout, which registers it. Its pods wait for that. A service that already has a login needs the same `yon up` at each site it joins.
+
+`yon deploy` and `yon rollback` ask the registry whether the image is there: run `kubectl --context server -n yon-system port-forward svc/yon-registry 5001:5000` beside them.
+
 ## What an app image needs
 
-`yon add` gives a service the host `<name>.<domain>` (`<project>-<svc>` for a project's service), over https. App namespaces enforce Pod Security `restricted`, so the chart gives every container (init containers, sidecars and jobs too) `runAsNonRoot`, uid/gid/fsGroup `65532`, no privilege escalation, no capabilities and the `RuntimeDefault` seccomp profile. A service's own `securityContext` (`service.pod` or a container's) wins, but must stay within `restricted`. What that means for an image:
+A deploy gives a service the host `<name>.<domain>` (`<project>-<svc>` for a project's service), over https. App namespaces enforce Pod Security `restricted`, so the chart gives every container (init containers, sidecars and jobs too) `runAsNonRoot`, uid/gid/fsGroup `65532`, no privilege escalation, no capabilities and the `RuntimeDefault` seccomp profile. A service's own `securityContext` (`service.pod` or a container's) wins, but must stay within `restricted`. What that means for an image:
 
 - It must work as an arbitrary non-root uid: its files readable by any user, and anything it writes outside `/tmp` goes on a volume (fsGroup 65532 makes it writable). The `yon new` starter's images (numeric `USER`, root-owned read-only app files) already do.
 - Railpack-built images (no Dockerfile) set no `USER` and run as root elsewhere; on a server they run as 65532, which works while the app only reads its own files under `/app`.
@@ -148,7 +166,7 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 - `yon-ca` on a server, and the apiserver, ArgoCD, Grafana and the YON UI trusting it;
 - `admin-ssh`, `admin-cidrs`, and `bootstrap.sh` in its current form, as user data or by hand;
 - sites, and two servers on one repo;
-- addons and charts from a release tag with the platform's files from `main`. ArgoCD refuses one app reading two revisions of one repo; `addons/platform.jsonnet` gets round it with a second spelling of the URL, checked against ArgoCD 3.6.7's source only.
+- an app's chart from YON's release tag with its values from the business's repo, in an AppProject that allows those two repos (`addons/platform.jsonnet`), and `yon up` reading that repo for logins;
 
 **Never run at all:**
 - real ACME (HTTP-01 needs public DNS and 80) and real DNS;
@@ -156,12 +174,11 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 - kubelogin against the apiserver;
 - real Hetzner Object Storage;
 - an arm64 machine (the image builds for arm64; nothing ran on one);
-- a private business repo with its token.
+- a private business repo with its token, and a deploy from the UI into it.
 
 **Known gaps** (each also has a `shortcut:` comment in the code):
 - Railpack images run as uid 65532. They work only if they never write outside `/tmp` or a volume. `readOnlyRootFilesystem` is off.
 - Realm sync: an edit to an existing user (email, groups) is a console change.
 - Backups: whether app DB passwords match after a restore onto a new server is untested; turning backups on restarts yon-pg once.
-- Deploys from the UI commit to the YON repo named in `addons/server.libsonnet`, not to `business-repo`: with a business repo, deploy with the CLI from its checkout.
-- The business template's ApplicationSets don't set `restrictEgress`, unlike the server root's.
+- Apps deploy from the UI only, from GitHub repos, and a login needs an edit by hand ([Deploying apps](#deploying-apps)).
 - On the first `yon up`, the ExternalSecret for yon-ui backs off (up to ~5 min) before app-clients.sh has made its source secret. It recovers by itself.

@@ -13,7 +13,7 @@ var upCmd = &cobra.Command{
 	Short: "Bring up YON on the target cluster and bootstrap it",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		root, err := internal.RepoRoot()
+		root, err := internal.YonRoot()
 		if err != nil {
 			return err
 		}

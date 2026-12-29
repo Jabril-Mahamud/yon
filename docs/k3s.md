@@ -1,6 +1,6 @@
 # YON on k3s
 
-For a machine that is always on: `yon up --target k3s` (sticky). The host's k3s config, addons and platforms live in a repo of their own; point `YON_HOMELAB` (or `~/.config/yon/homelab`) at its checkout. It needs `clusters/k3s.yaml`, `k3s.yaml` and `k3s-registries.yaml`, and reads these charts the way [`business-template`](business-template/) does. `--target kind` switches to the sandbox; only one runs at a time, since both want host 8080 (k3s also takes :80) and `127.0.0.1:443`, so stop k3s (`k3s-killall.sh`) before `yon up --target kind`, and `yon down` Kind before going back. `yon down` refuses on k3s (it's systemd's).
+For a machine that is always on: `yon up --target k3s` (sticky). The host's k3s config, addons and platforms live in a repo of their own; point `YON_HOMELAB` (or `~/.config/yon/homelab`) at its checkout. It needs `clusters/k3s.yaml`, `k3s.yaml` and `k3s-registries.yaml`, and reads these charts by tag, in ArgoCD's multi-source form (as [`platform.jsonnet`](../clusters/server/addons/platform.jsonnet) does). `--target kind` switches to the sandbox; only one runs at a time, since both want host 8080 (k3s also takes :80) and `127.0.0.1:443`, so stop k3s (`k3s-killall.sh`) before `yon up --target kind`, and `yon down` Kind before going back. `yon down` refuses on k3s (it's systemd's).
 
 YON never runs sudo. On the first `yon up --target k3s` it prints what to run and exits; rerun it after each step:
 

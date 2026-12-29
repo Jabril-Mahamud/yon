@@ -9,7 +9,6 @@ local chart = ui.spec.sources[0];
 local svc = std.parseYaml(importstr '../../../addons/yon-system/yon-ui/service.yaml').service;
 local tag = server.release;
 local ref = 'localhost:5001/yon-ui:' + tag;
-local repo = server.repo;
 local kind = server.docs(importstr '../../../addons/yon-system/yon-ui/local/values.yaml')[0];
 // hosts: yon.<domain> isn't yon-ui's own name, so it's granted (addons/host-guard.yaml)
 local values = std.mergePatch(kind, { service: { hosts: ['yon.' + server.domain], deployment: { containers: {
@@ -17,7 +16,8 @@ local values = std.mergePatch(kind, { service: { hosts: ['yon.' + server.domain]
     image: { ref: ref },
     env: [
       { name: 'YON_IMAGE', value: ref },
-      { name: 'YON_REPO', value: repo },
+      // Deploy Jobs commit to the business's repo; only the build below reads YON's
+      { name: 'YON_REPO', value: server.platformRepo },
       { name: 'YON_TARGET', value: 'server' },
       { name: 'YON_DOMAIN', value: server.domain },
       { name: 'YON_PLATFORM', value: server.platform },
@@ -68,7 +68,7 @@ local values = std.mergePatch(kind, { service: { hosts: ['yon.' + server.domain]
               --output "type=image,name=yon-registry:5001/yon-ui:$TAG,push=true"
           |||],
           env: [
-            { name: 'YON_REPO', value: repo },
+            { name: 'YON_REPO', value: server.repo },
             { name: 'TAG', value: tag },
             // For a private YON repo: kind-up's read-only token, through a git helper.
             // Git only asks it when the host wants a login

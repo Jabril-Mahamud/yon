@@ -95,7 +95,7 @@ yon config set project <p> # default --project; YON_PROJECT works too. `-o json`
 
 ## How it works
 
-1. `yon add` (CLI, or a deploy from the UI, which runs the same command in a Job) builds the image, pushes it to the local registry (`localhost:5001`, tagged with the source's commit sha) and pushes the service to the `main` branch of this repo: `platforms/sandbox/services/<name>/` on the Kind sandbox, the project's own platform on k3s (plain http on `<name>.home`, no `--auth`)
+1. `yon add` (CLI, or a deploy from the UI, which runs the same command in a Job and is the only way on a server) builds the image, pushes it to the local registry (`localhost:5001`, tagged with the source's commit sha) and pushes the service to the `main` branch of this repo: `platforms/sandbox/services/<name>/` on the Kind sandbox, the project's own platform on k3s (plain http on `<name>.home`, no `--auth`)
 2. ArgoCD detects the change and syncs
 3. The chart renders: Deployment, Service, Ingress, DB claim, ExternalSecret
 4. Crossplane provisions a Postgres DB per service
@@ -120,13 +120,13 @@ The repo can say what it needs, so a new service asks for less:
 
 Secrets are prompted and synced through ExternalSecrets. Services with `postgres: true` get `DATABASE_URL` plus the `PG*` vars; a container's own `env` in `service.yaml` overrides them by name and can use `$(PGUSER)` etc., e.g. for a `postgresql+asyncpg://` scheme.
 
-`--auth` (`auth: true`, the default for `yon new`) registers a Keycloak client for the service and injects `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. The app validates tokens itself; YON only hands it the config. Keycloak keeps clients in Postgres; `yon up` re-creates any that are missing.
+`--auth` (`auth: true`, the default for `yon new`; Kind only, [by hand](clusters/server/README.md#deploying-apps) on a server) registers a Keycloak client for the service and injects `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. The app validates tokens itself; YON only hands it the config. Keycloak keeps clients in Postgres; `yon up` re-creates any that are missing.
 
 Rerunning `yon add` on an existing service rebuilds it; if the source moved, the new tag is committed to `main` and ArgoCD rolls the pods. The registry outlives the cluster, so after `yon down` / `up` a rerun is only needed to re-enter `--secret` values.
 
 ## UI
 
-`https://yon.home` on k3s (`https://yon.yon.localhost` on the Kind sandbox): every service with its environments, health, tags and URLs, and deploys from the browser. Log in with Keycloak; users see the platforms their `<platform>-viewer`, `-member` or `-admin` group gives them, members and admins deploy into their platform's projects, and `yon-admins` see and deploy everything. It's `yon serve` behind oauth2-proxy (`addons/yon-system/yon-ui/`); deploys run as Jobs in `yon-system` and need the write-scoped push token (`~/.config/yon/github-push-token`, Contents read/write, only the repo that holds your platforms) at `yon up`. Without it the UI is read-only.
+`https://yon.home` on k3s (`https://yon.yon.localhost` on the Kind sandbox): every service with its environments, health, tags and URLs, and deploys from the browser. Log in with Keycloak; users see the platforms their `<platform>-viewer`, `-member` or `-admin` group gives them, members and admins deploy into their platform's projects, and `yon-admins` see and deploy everything. It's `yon serve` behind oauth2-proxy (`addons/yon-system/yon-ui/`); deploys run as Jobs in `yon-system` and need the write-scoped push token (`~/.config/yon/github-push-token`, Contents read/write, only the repo that holds your platforms: on a server the business's own) at `yon up`. Without it the UI is read-only.
 
 ## Platforms and projects
 

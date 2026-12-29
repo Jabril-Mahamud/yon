@@ -2,7 +2,8 @@
 # rented or its own (k3s --disable traefik,servicelb). Not managed by themselves: kind-up.sh fills in the
 # @YON_*@ values from config and applies this on every yon up.
 # Same shared addons as Kind, minus what clusters/server/addons rewrites for the
-# server's domain, at one release tag (clusters/server/release). Nothing from
+# server's domain, at one release tag (clusters/server/release). The business's
+# platforms/ come from its own repo (platform.jsonnet). Nothing from
 # clusters/k3s or a homelab platform.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -63,6 +64,7 @@ spec:
           - { name: acmeEmail, value: "@YON_ACME_EMAIL@" }
           - { name: issuer, value: "@YON_ISSUER@" }
           - { name: site, value: "@YON_SITE@" }
+          - { name: platformRepo, value: "@YON_REPO_URL@" }
           - { name: adminCidrs, value: "@YON_ADMIN_CIDRS@" }
           - { name: nodeIP, value: "@YON_NODE_IP@" }
           - { name: release, value: "@YON_RELEASE@" }

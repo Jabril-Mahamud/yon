@@ -44,7 +44,7 @@ flowchart LR
   appsets --> hps["services<br/>platform services -> yon-service"]
 ```
 
-- ArgoCD tracks `main` on Kind and k3s: a merge is live. A server reads YON's addons and charts at its release tag (`clusters/server/release`) and only the business's `platforms/` from `main`.
+- ArgoCD tracks `main` on Kind and k3s: a merge is live. A server reads YON's addons and charts at its release tag (`clusters/server/release`) and the business's `platforms/` from `main` of its own repo (`$YON_HOME/repo`), through ArgoCD multi-source apps.
 - The roots and ArgoCD itself are not self-managed: changes to `clusters/*.yaml` or `argocd-values.yaml` go live through `yon up` (or the equivalent `kubectl apply` / `helm upgrade --reuse-values`).
 - Addons are ordered by `argocd.argoproj.io/sync-wave` (under `metadata.annotations`):
 
@@ -77,7 +77,7 @@ sequenceDiagram
 ```
 
 - Tags are commit shas and never reused; a rebuild commits a new tag.
-- The UI (`yon serve` behind oauth2-proxy) runs the same flow as a Job in `yon-system`; the push token (`github-push-token`) is what makes it read/write.
+- The UI (`yon serve` behind oauth2-proxy) runs the same flow as a Job in `yon-system`; the push token (`github-push-token`) is what makes it read/write. It commits to the repo holding the platforms: on a server the business's, never YON's.
 
 ## Request path
 
@@ -137,4 +137,4 @@ One: every cluster tracks `main` (one branch since 2026-12).
 ## Constraints that shape it
 
 - **Single node**: no HA; a restart takes everything down and back together.
-- **The repo is the state**: every deploy is a commit, so each install needs a repo it can push to (`scripts/use-fork.sh`). ArgoCD reads a private one with a read-only PAT (`yon-repo-creds`).
+- **The repo is the state**: every deploy is a commit, so each install needs a repo it can push to (`scripts/use-fork.sh`). ArgoCD reads a private one with a read-only PAT (`yon-repo-creds`; a server's business repo has its own, `platform-repo`).

@@ -7,4 +7,4 @@
 - `services/<svc>/`: a service outside any project
 - `addons/`: the platform's own dashboards, alerts and RBAC
 
-Only `sandbox` lives here: the Kind sandbox's fixtures, and where `yon add` writes on Kind. Real platforms live in their owner's own repo, which reads these charts by version: start from `docs/business-template`.
+Only `sandbox` lives here: the Kind sandbox's fixtures, and where `yon add` writes on Kind. Real platforms live in their owner's own repo, and a server refuses this one: start from `docs/business-template`.

@@ -31,7 +31,7 @@ for f in ingress-nginx.yaml services.yaml projects.yaml project-services.yaml ku
     ".spec.source.directory.exclude | test(\"(^|[{,])${re}([},]|\$)\")" "$ROOT"
 done
 check "overlay: clusters/server/addons, recursive, settings as kind-up's placeholders" \
-  '.spec.source.path == "clusters/server/addons" and .spec.source.directory.recurse and ([.spec.source.directory.jsonnet.extVars[] | {(.name): .value}] | add) == {"domain": "@YON_DOMAIN@", "platform": "@YON_PLATFORM@", "acmeEmail": "@YON_ACME_EMAIL@", "issuer": "@YON_ISSUER@", "site": "@YON_SITE@", "adminCidrs": "@YON_ADMIN_CIDRS@", "nodeIP": "@YON_NODE_IP@", "release": "@YON_RELEASE@"}' "$OVERLAY"
+  '.spec.source.path == "clusters/server/addons" and .spec.source.directory.recurse and ([.spec.source.directory.jsonnet.extVars[] | {(.name): .value}] | add) == {"domain": "@YON_DOMAIN@", "platform": "@YON_PLATFORM@", "acmeEmail": "@YON_ACME_EMAIL@", "issuer": "@YON_ISSUER@", "site": "@YON_SITE@", "adminCidrs": "@YON_ADMIN_CIDRS@", "nodeIP": "@YON_NODE_IP@", "platformRepo": "@YON_REPO_URL@", "release": "@YON_RELEASE@"}' "$OVERLAY"
 
 # Nothing of the homelab: no k3s overlay file, platform, LAN name or host path.
 if grep -rnE 'clusters/k3s|\.home\b|/mnt/hdd|10\.88\.|platforms/[a-z]' clusters/server.yaml clusters/server | grep -v '^[^:]*:[0-9]*: *\(#\|//\)'; then
@@ -47,12 +47,14 @@ else
   echo "ok   shared addons on the server read no homelab or Kind platform"
 fi
 
-# One release: no second pin, in the profile or the business template
-PINS=$(grep -rnE "['\"](yon-(service|project)-)?v[0-9]+\.[0-9]+\.[0-9]+['\"]" clusters/server.yaml clusters/server/addons/*sonnet docs/business-template/argocd || true)
+# One release: no second pin
+PINS=$(grep -rnE "['\"](yon-(service|project)-)?v[0-9]+\.[0-9]+\.[0-9]+['\"]" clusters/server.yaml clusters/server/addons/*sonnet || true)
 if [[ $(cat clusters/server/release) =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && -z $PINS ]]; then
   echo "ok   clusters/server/release is a tag, and the only pin of this repo"; else echo "FAIL clusters/server/release is a tag, and the only pin of this repo $PINS"; FAILED=1; fi
 
 # The overlay as ArgoCD renders it: .jsonnet with the extVars, plus plain YAML
+APPS_REPO=https://github.com/acme/platform.git
+YON_URL=https://github.com/Jabril-Mahamud/yon.git
 TAILNET=100.64.0.0/10,fd7a:115c:a1e0::/48,127.0.0.1/32,::1/128
 for P in cloud onprem; do
 W="$P: "
@@ -64,7 +66,7 @@ RENDER='[]'
 for f in $(find clusters/server/addons -name '*.jsonnet' -o -name '*.yaml' | sort); do
   case $f in
     *.jsonnet) doc=$(jsonnet -V domain=acme.example -V platform=acme -V acmeEmail=ops@acme.example -V issuer=$ISSUER \
-      -V site=$SITE -V adminCidrs=$CIDRS -V nodeIP=$NODE -V release=v9.8.7 "$f") || { echo "FAIL $W$f renders"; FAILED=1; continue; } ;;
+      -V site=$SITE -V adminCidrs=$CIDRS -V nodeIP=$NODE -V platformRepo=$APPS_REPO -V release=v9.8.7 "$f") || { echo "FAIL $W$f renders"; FAILED=1; continue; } ;;
     *) doc=$(yq -s . "$f") ;;
   esac
   RENDER=$(jq -c --argjson d "$doc" '. + (if ($d | type) == "array" then $d else [$d] end)' <<<"$RENDER")
@@ -90,6 +92,8 @@ check "ingress-nginx: client IPs reach the allowlist (host network, no forwarded
 UI_REF=localhost:5001/yon-ui:v9.8.7
 check "yon-ui: deploy Jobs get YON_TARGET=server, the domain, platform and site" \
   '.[] | select(.metadata.name == "yon-ui") | .spec.sources[0].helm.valuesObject.service.deployment.containers.api.env | from_entries | .YON_TARGET == "server" and .YON_DOMAIN == "acme.example" and .YON_PLATFORM == "acme" and .YON_SITE == "'$SITE'"'
+check "yon-ui: deploy Jobs commit to the business's repo, the image build reads YON's" \
+  '([.[] | select(.metadata.name == "yon-ui") | .spec.sources[0].helm.valuesObject.service.deployment.containers.api.env[] | select(.name == "YON_REPO") | .value] == ["'$APPS_REPO'"]) and ([.[] | select(.kind == "Job") | .spec.template.spec.containers[0].env[] | select(.name == "YON_REPO") | .value] == ["'$YON_URL'"])'
 check "yon-ui: chart, RBAC and image are all the release" \
   ".[] | select(.metadata.name == \"yon-ui\") | .spec | ([.sources[].targetRevision] == [\"v9.8.7\", \"v9.8.7\"]) and (.sources[0].helm.valuesObject.service.deployment.containers.api | .image.ref == \"$UI_REF\" and (.env | from_entries | .YON_IMAGE == \"$UI_REF\"))"
 check "yon-ui: a Job builds that tag into the server's registry" \
@@ -102,10 +106,12 @@ check "Grafana trusts Keycloak's CA" \
   ".[] | select(.metadata.name == \"kube-prometheus-stack\") | .spec.source.helm.valuesObject.grafana[\"grafana.ini\"][\"auth.generic_oauth\"].tls_client_ca == $GRAFANA_CA"
 check "Grafana reads only yon's and the platform's tenants" \
   '[.[] | select(.metadata.name == "kube-prometheus-stack") | .. | strings | select(test("^yon\\|"))] | length > 0 and all(. == "yon|acme")'
-check "ApplicationSets read platforms/acme only, and services only where this site's folder is" \
-  "[.[] | select(.kind == \"ApplicationSet\") | {(.metadata.name): .spec.generators[].git | [.revision, .directories[].path]}] | add == {projects: [\"main\", \"platforms/acme/projects/*\"], services: [\"main\", \"platforms/acme/services/*/$SITE\"], \"project-services\": [\"main\", \"platforms/acme/projects/*/services/*/$SITE\"]}"
-check "ApplicationSets: charts from the release, values from main, by URLs ArgoCD keeps apart" \
-  '[.[] | select(.kind == "ApplicationSet") | .spec.template.spec.sources | length == 2 and .[0].targetRevision == "v9.8.7" and (.[0].path | startswith("charts/")) and .[1].targetRevision == "main" and .[1].ref == "values" and ([.[].repoURL | ascii_downcase | rtrimstr(".git")] | unique | length == 2) and ([.[].repoURL | rtrimstr("/")] | unique | length == 1)] | length == 3 and all'
+check "ApplicationSets read platforms/acme of the business's repo only, and services only where this site's folder is" \
+  "[.[] | select(.kind == \"ApplicationSet\") | {(.metadata.name): .spec.generators[].git | select(.repoURL == \"$APPS_REPO\") | [.revision, .directories[].path]}] | add == {projects: [\"main\", \"platforms/acme/projects/*\"], services: [\"main\", \"platforms/acme/services/*/$SITE\"], \"project-services\": [\"main\", \"platforms/acme/projects/*/services/*/$SITE\"]}"
+check "ApplicationSets: charts from YON's release, values from the business's main" \
+  "[.[] | select(.kind == \"ApplicationSet\") | .spec.template.spec.sources | length == 2 and (.[0] | .repoURL == \"$YON_URL\" and .targetRevision == \"v9.8.7\" and (.path | startswith(\"charts/\"))) and .[1] == {repoURL: \"$APPS_REPO\", targetRevision: \"main\", ref: \"values\"}] | length == 3 and all"
+check "a project's services run in its own AppProject, made a wave earlier by its default-project app" \
+  '[.[] | select(.kind == "ApplicationSet") | {(.metadata.name): [.spec.template.spec.project, .metadata.annotations["argocd.argoproj.io/sync-wave"]]}] | add == {projects: ["default", "7"], services: ["default", "7"], "project-services": ["{{index .path.segments 3}}", "8"]}'
 # Go templates filled in as ArgoCD would for one directory
 apps() { # appset directory -> name, namespace and value files
   jq -c --arg n "$1" --arg d "$2" '($d | split("/")) as $s | .[] | select(.kind == "ApplicationSet" and .metadata.name == $n) | .spec.template
@@ -205,16 +211,15 @@ printf '#!/bin/sh\necho "echo ran $* >> %s/installed"\n' "$H" > "$H/bin/curl"
 printf '#!/bin/sh\necho "$*" >> %s/tailscale\n[ "$1" != ip ] || echo 100.64.0.9\n' "$H" > "$H/bin/tailscale"
 chmod +x "$H"/bin/*
 # The caller's own settings must not leak in
-unset YON_DOMAIN YON_PLATFORM YON_SITE YON_ISSUER YON_ACME_EMAIL YON_ADMIN_SSH YON_ADMIN_CIDRS YON_RELEASE YON_VM YON_TS_AUTHKEY YON_BUSINESS_REPO CLIENTS
+unset YON_DOMAIN YON_PLATFORM YON_SITE YON_ISSUER YON_ACME_EMAIL YON_ADMIN_SSH YON_ADMIN_CIDRS YON_RELEASE YON_VM YON_TS_AUTHKEY YON_REPO_URL CLIENTS
 up() { # home [ENV=value...]
   env PATH="$H/bin:$PATH" YON_HOME="$H/$1" KUBECONFIG="$H/$1/kubeconfig" "${@:2}" bash scripts/kind-up.sh 2>&1; }
 ok() { if "${@:2}" >/dev/null 2>&1; then echo "ok   $W$1"; else echo "FAIL $W$1"; FAILED=1; fi; }
 no() { ! "$@"; }
-home() { mkdir "$H/$1"; echo server > "$H/$1/target"; echo acme.example > "$H/$1/domain"; echo acme > "$H/$1/platform"; }
+home() { mkdir "$H/$1"; echo server > "$H/$1/target"; echo acme.example > "$H/$1/domain"; echo acme > "$H/$1/platform"; echo $APPS_REPO > "$H/$1/repo"; }
 home cloud; echo ops@acme.example > "$H/cloud/acme-email"; echo tskey-auth-k1-SECRET > "$H/cloud/tailscale-authkey"
 home onprem; echo yon-ca > "$H/onprem/issuer"; echo admin@192.168.1.10 > "$H/onprem/admin-ssh"
 echo office > "$H/onprem/site"; echo 192.168.1.0/24,127.0.0.1/32 > "$H/onprem/admin-cidrs"
-echo https://github.com/acme/platform.git > "$H/onprem/business-repo"
 RELEASE=$(cat clusters/server/release)
 VARS='[.spec.source.directory.jsonnet.extVars[] | {(.name): .value}] | add'
 for P in cloud onprem; do
@@ -252,12 +257,14 @@ for P in cloud onprem; do
   check "both roots applied at clusters/server/release, no placeholder left" \
     "[.[] | select(.metadata.name | startswith(\"root\")) | .spec.source.targetRevision] == [\"$RELEASE\", \"$RELEASE\"] and ([.. | strings | select(test(\"@YON_\"))] == [])" "$APPLIED"
   check "the overlay gets this server's settings" \
-    ".[] | select(.metadata.name == \"root-server\") | $VARS == {domain: \"acme.example\", platform: \"acme\", acmeEmail: \"$EMAIL\", issuer: \"$ISSUER\", site: \"$SITE\", adminCidrs: \"$CIDRS\", nodeIP: \"192.168.1.10\", release: \"$RELEASE\"}" "$APPLIED"
+    ".[] | select(.metadata.name == \"root-server\") | $VARS == {domain: \"acme.example\", platform: \"acme\", acmeEmail: \"$EMAIL\", issuer: \"$ISSUER\", site: \"$SITE\", adminCidrs: \"$CIDRS\", nodeIP: \"192.168.1.10\", platformRepo: \"$APPS_REPO\", release: \"$RELEASE\"}" "$APPLIED"
   ok "ArgoCD: on the domain, signed by $ISSUER" grep -qF "server.ingress.hostname=argocd.acme.example --set server.ingress.annotations.cert-manager\.io/cluster-issuer=$ISSUER " "$H/helm"
   check "ArgoCD: rootCA only with yon-ca" "(.rootCA != null) == $([ $ISSUER = yon-ca ] && echo true || echo false)" "$(yq . "$H/oidc")"
 done
-check "the business repo's jsonnet gets the same settings and release" \
-  ".[] | select(.metadata.name == \"business\") | .spec.source.targetRevision == \"main\" and ($VARS == {repo: \"https://github.com/acme/platform.git\", domain: \"acme.example\", issuer: \"yon-ca\", site: \"office\", release: \"$RELEASE\"})" "$APPLIED"
+TOKENS='[.[] | select(.kind == "Secret" and .metadata.name == "platform-repo") | .stringData | [.url, .password]]'
+check "no token: no repository Secret (it would shadow yon-repo-creds)" "$TOKENS == []" "$(yq -s . "$H/log")"
+echo TOKEN > "$H/onprem/repo-token"; : > "$H/log"; up onprem >/dev/null || true
+check "a private business repo: ArgoCD reads it with repo-token" "$TOKENS == [[\"$APPS_REPO\", \"TOKEN\"]]" "$(yq -s . "$H/log")"
 ok "an admin who isn't root reads the kubeconfig through sudo" grep -qF 'admin@192.168.1.10 sudo -n cat /etc/rancher/k3s/k3s.yaml' "$H/ssh"
 W=''
 # YON_RELEASE overrides the file for a rehearsal
@@ -291,6 +298,12 @@ YON_SITE=../local
 YON_SITE=a/b
 YON_SITE=office"
 YON_SITE=office\nx
+YON_REPO_URL=git@github.com:acme/platform.git
+YON_REPO_URL=https://h/a"b
+YON_REPO_URL=https://x:tok@github.com/acme/platform
+YON_REPO_URL=https://github.com/Jabril-Mahamud/yon.git
+YON_REPO_URL=https://github.com/jabril-mahamud/YON
+YON_REPO_URL=https://github.com/Jabril-Mahamud/yon/
 YON_ISSUER=selfsigned
 YON_ACME_EMAIL=ops
 YON_ACME_EMAIL=o"ps@acme.example
@@ -313,22 +326,27 @@ YON_VM=yon_acme|
 BAD
 ok "... none wrote a bootstrap script or applied anything" [ ! -e "$H/bad/bootstrap.sh" -a ! -s "$H/log" ]
 ok "the same settings without a bad one are accepted" grep -q bootstrap.sh <(up bad || true)
-touch "$H/k3s-up"
-ok "refused: a business repo that isn't a plain https URL" grep -q '^server: .*YON_BUSINESS_REPO' <(up bad 'YON_BUSINESS_REPO=https://h/a"b')
+rm "$H/bad/repo"
+ok "refused: no repo, naming the template to start one from" grep -q '^server: .*YON_REPO_URL.*docs/business-template' <(up bad)
 
 # app-clients.sh: a service that runs at both sites registers only this site's
-# host, and one that runs only elsewhere no client at all
-mkdir -p "$H/repo/scripts" "$H/repo/platforms/acme/services"/{both/local,both/office,away/local}
-cp scripts/app-clients.sh "$H/repo/scripts/"
+# host, and one that runs only elsewhere no client at all. The services come from
+# the business's repo as pushed, YON's UI from this checkout.
+mkdir -p "$H/repo/platforms/acme/services"/{both/local,both/office,away/local}
 for v in both away; do
   printf 'service: { name: %s, auth: true }\n' $v > "$H/repo/platforms/acme/services/$v/service.yaml"
   for d in "$H/repo/platforms/acme/services/$v"/*/; do
     printf 'service: { endpoints: { internal: { hosts: [%s-%s.acme.example] } } }\n' $v "$(basename "$d")" > "$d/values.yaml"
   done
 done
-CLIENTS=1 PATH="$H/bin:$PATH" YON_HOME=$H/onprem bash "$H/repo/scripts/app-clients.sh" < /dev/null > "$H/out" 2>&1 || true
-check "app-clients.sh on a server: this site's services and hosts only" \
-  '[.[] | select(.clientId?) | .redirectUris] == [["https://both-office.acme.example/*"]]' "$(jq -sc . "$H/clients")"
+git -C "$H/repo" init -q -b main; git -C "$H/repo" add .
+git -C "$H/repo" -c user.name=t -c user.email=t@t commit -qm init
+CLIENTS=1 PATH="$H/bin:$PATH" YON_HOME=$H/onprem YON_REPO_URL=$H/repo bash scripts/app-clients.sh < /dev/null > "$H/out" 2>&1 || true
+check "app-clients.sh on a server: the business repo's services at this site, and yon-ui, own hosts only" \
+  '[.[] | select(.clientId?) | .redirectUris] == [["https://both-office.acme.example/*"], ["https://yon.acme.example/*"]]' "$(jq -sc . "$H/clients")"
+
+ok "... and says so when it can't read that repo" grep -q "^server: can't read main of $H/none" \
+  <(PATH="$H/bin:$PATH" YON_HOME=$H/onprem YON_REPO_URL=$H/none bash scripts/app-clients.sh < /dev/null 2>&1)
 
 check "oidc:yon-admins is cluster-admin (addons/oidc-rbac.yaml, synced by the server root)" \
   '.kind == "ClusterRoleBinding" and .roleRef.name == "cluster-admin" and .subjects == [{"kind": "Group", "name": "oidc:yon-admins", "apiGroup": "rbac.authorization.k8s.io"}]' "$(yq . addons/oidc-rbac.yaml)"
@@ -351,11 +369,8 @@ check "builds reach DNS, the registry and public web ports, nothing private" \
   '.[] | select(.kind == "NetworkPolicy" and .metadata.name == "buildkitd-egress") | .spec.policyTypes == ["Egress"] and ([.spec.egress[].to[] | select(.ipBlock) | .ipBlock] == [{"cidr":"0.0.0.0/0","except":["10.0.0.0/8","172.16.0.0/12","192.168.0.0/16","100.64.0.0/10","169.254.0.0/16"]}]) and ([.spec.egress[] | select(any(.to[]; .ipBlock)) | .ports[].port] == [80,443])'
 check "the root leaves buildkitd to the overlay" '.spec.source.directory.exclude | test("yon-system/buildkit.yaml")' "$ROOT"
 
-# The business repo (optional): its argocd/ dir syncs itself; backups from $YON_HOME files
-for re in 'setting YON_BUSINESS_REPO business-repo' 'argocd.argoproj.io/secret-type: repository' \
-  'automated: { prune: true, selfHeal: true }' \
-  'create secret generic yon-backup-s3 --from-file="$BACKUP"' 'WARNING: backups are OFF' \
-  '[ ! -s "$YON_HOME/business-token" ] || printf' 'kubectl -n argocd delete secret business-repo --ignore-not-found'; do
+# Backups from $YON_HOME files
+for re in 'create secret generic yon-backup-s3 --from-file="$BACKUP"' 'WARNING: backups are OFF'; do
   if grep -qF -- "$re" scripts/kind-up.sh; then echo "ok   kind-up on a server: $re"; else echo "FAIL kind-up on a server: $re"; FAILED=1; fi
 done
 
@@ -372,6 +387,8 @@ project:
   restrictEgress: false
   volumes:
     data: { path: /root }
+argoProject: false
+sourceRepos: [a, b, https://evil.example/x.git]
 YAML
 cat > "$TMP/service.yaml" <<YAML
 service:
@@ -433,6 +450,8 @@ check "projects: the platform's oidc: groups get RoleBindings" \
 check "projects: restricted egress still reaches the server's own ingress (a private address on-prem)" \
   '[.[] | select(.kind == "NetworkPolicy" and .metadata.name == "restrict-egress") | .spec.egress[] | select(.to == [{"ipBlock": {"cidr": "192.168.1.10/32"}}]) | .ports[].port] | index(443) != null'
 check "projects: default-deny egress" '[.[] | select(.kind == "NetworkPolicy") | .metadata.name] | index("restrict-egress") != null'
+check "projects: the AppProject reads the two repos only, into its own namespace, whatever project.yaml says" \
+  "[.[] | select(.kind == \"AppProject\") | .spec | [.sourceRepos, [.destinations[].namespace]]] == [[[\"$YON_URL\", \"$APPS_REPO\"], [\"shop\"]]]"
 check "projects: no hostPath PersistentVolume" '[.[] | select(.kind == "PersistentVolume")] == []'
 # Kind's and the homelab's renders keep no label (the chart default is empty)
 check "charts default to no Pod Security label" '.podSecurity == ""' "$(yq . charts/yon-project/values.yaml)"

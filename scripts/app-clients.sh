@@ -27,6 +27,20 @@ SITE=${YON_SITE:-$(cat "$YON_HOME/site" 2>/dev/null || echo local)}
 KC=(kubectl --context "$CONTEXT")
 # k3s: its platforms and realm live in their own repo (kind-up.sh, YON_HOMELAB)
 if [ "$CONTEXT" = k3s ]; then cd "${YON_HOMELAB:-$(cat "$YON_HOME/homelab")}"; fi
+# server: its platform is in the business's repo, read as ArgoCD does: main, as pushed.
+# The YON UI's service.yaml stays this checkout's.
+YON=$PWD
+if [ "$CONTEXT" = server ]; then
+  APPS=$(mktemp -d); trap 'rm -rf "$APPS"' EXIT
+  CRED=()
+  # Through a git helper, so the token stays out of argv and the clone's config
+  [ ! -s "$YON_HOME/repo-token" ] ||
+    CRED=(-c credential.helper= -c 'credential.helper=!f() { echo username=yon; echo "password=$(cat "$YON_HOME/repo-token")"; }; f')
+  REPO=${YON_REPO_URL:-$(cat "$YON_HOME/repo")}
+  YON_HOME=$YON_HOME git "${CRED[@]}" clone -q --depth 1 -b main -- "$REPO" "$APPS" ||
+    { echo "server: can't read main of $REPO ($YON_HOME/repo; a private one needs a read-only token in $YON_HOME/repo-token)" >&2; exit 1; }
+  cd "$APPS"
+fi
 
 client_json() { # id secret hosts -> Keycloak client representation
   jq -n --arg id "$1" --arg secret "$2" --arg hosts "$3" '
@@ -146,7 +160,7 @@ if [ $# -eq 0 ]; then
   # addons/yon-system/*: yon-ui, on both clusters
   globs=(platforms/*/services/*/service.yaml platforms/*/projects/*/services/*/service.yaml addons/yon-system/*/service.yaml)
   # server: the business's platform and the YON UI (clusters/server/addons), nothing else
-  [ "$CONTEXT" != server ] || globs=("platforms/$PLATFORM"/services/*/service.yaml "platforms/$PLATFORM"/projects/*/services/*/service.yaml addons/yon-system/yon-ui/service.yaml)
+  [ "$CONTEXT" != server ] || globs=("platforms/$PLATFORM"/services/*/service.yaml "platforms/$PLATFORM"/projects/*/services/*/service.yaml "$YON/addons/yon-system/yon-ui/service.yaml")
   for f in "${globs[@]}"; do
     # Not at this site: no app, so no client
     if [ "$CONTEXT" = server ] && [[ $f == platforms/* ]] && [ ! -f "$(dirname "$f")/$SITE/values.yaml" ]; then continue; fi

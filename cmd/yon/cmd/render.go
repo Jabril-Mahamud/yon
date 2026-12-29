@@ -21,6 +21,9 @@ var renderCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if err := internal.CheckCharts(root); err != nil {
+			return err
+		}
 		return internal.Run("helm", internal.RenderArgs(root, ref)...)
 	},
 }
@@ -32,6 +35,9 @@ var validateCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		root, err := internal.RepoRoot()
 		if err != nil {
+			return err
+		}
+		if err := internal.CheckCharts(root); err != nil {
 			return err
 		}
 		refs, err := internal.AllServices(root)

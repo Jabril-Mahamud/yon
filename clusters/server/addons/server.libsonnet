@@ -13,6 +13,8 @@ local replace(text, pairs) = std.foldl(function(t, p) std.strReplace(t, p[0], p[
   // This repo's tag: charts, addons and the UI image all come from it
   release: std.extVar('release'),
   repo: 'https://github.com/Jabril-Mahamud/yon.git',
+  // The business's own repo: its platforms/, read from main, and where yon-ui deploys push
+  platformRepo: std.extVar('platformRepo'),
   // The owner's address, and where Let's Encrypt writes
   acmeEmail: std.extVar('acmeEmail'),
   // letsencrypt, letsencrypt-staging (a first bring-up) or yon-ca (own CA)

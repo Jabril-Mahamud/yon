@@ -23,6 +23,14 @@ func RenderArgs(root string, ref ServiceRef) []string {
 	return args
 }
 
+// CheckCharts fails with what to do, where helm would only miss a path.
+func CheckCharts(root string) error {
+	if _, err := os.Stat(RenderArgs(root, ServiceRef{})[2]); err != nil {
+		return fmt.Errorf("the charts live in the YON repo: set YON_CHARTS=<YON checkout>/charts, at the server's release")
+	}
+	return nil
+}
+
 // AllServices finds every service dir in the repo, every platform's and site's.
 func AllServices(root string) ([]ServiceRef, error) {
 	var refs []ServiceRef

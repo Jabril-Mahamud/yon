@@ -123,7 +123,7 @@ func TestRmKeepsOtherSites(t *testing.T) {
 	if err := rmCmd.RunE(rmCmd, []string{"web"}); err != nil {
 		t.Fatal(err)
 	}
-	files := git(origin, "ls-tree", "-r", "--name-only", "main", "platforms")
+	files := git(origin, "ls-tree", "-r", "--name-only", "main", "platforms/acme")
 	if files != "platforms/acme/services/web/cloud/values.yaml\nplatforms/acme/services/web/service.yaml\n" {
 		t.Errorf("origin after rm at onprem:\n%s", files)
 	}
@@ -174,5 +174,41 @@ func TestProjectListCountsThisSitesServices(t *testing.T) {
 	out, err := stdout(t, func() error { return runProjectList(nil, nil) })
 	if err != nil || !strings.Contains(strings.ReplaceAll(out, " ", ""), `"services":1`) {
 		t.Errorf("project list at cloud = %s (%v), want 1 service", out, err)
+	}
+}
+
+// A server's images are built on it, so an add from a laptop is refused. A
+// business repo has no app-clients.sh: --auth is refused before the build, and a
+// login another site declared joins, saying what registers it here.
+func TestServerAuth(t *testing.T) {
+	root, _, git := testRepo(t)
+	_, calls := fakeBins(t)
+	src := filepath.Join(t.TempDir(), "web")
+	writeFile(t, filepath.Join(src, "Dockerfile"), "FROM scratch\n")
+	git(filepath.Dir(src), "init", "-q", "web")
+	git(src, "add", ".")
+	git(src, "commit", "-qm", "one")
+	resetAddFlags(t)
+	atSite(t, "cloud")
+
+	t.Setenv("YON_BUILDKIT", "") // the CLI on a laptop
+	if err := runAdd(nil, []string{src}); err == nil || !strings.Contains(err.Error(), "https://yon.cloud.acme.example") || strings.Contains(calls(), "docker") {
+		t.Fatalf("add from a laptop = %v, want a refusal naming the UI:\n%s", err, calls())
+	}
+	atSite(t, "cloud")
+
+	addAuth = true
+	if err := runAdd(nil, []string{src}); err == nil || !strings.Contains(err.Error(), "yon up") || strings.Contains(calls(), "docker") {
+		t.Fatalf("add --auth = %v, want a refusal before the build:\n%s", err, calls())
+	}
+	addAuth = false
+
+	dir := webAt(t, root, git, "onprem")
+	writeFile(t, filepath.Join(dir, "service.yaml"), "service:\n  name: web\n  auth: true\n  deployment:\n    containers:\n      app: {}\n")
+	git(root, "commit", "-qam", "login")
+	git(root, "push", "-q", "origin", "main")
+	out, err := stdout(t, func() error { return runAdd(nil, []string{src}) })
+	if err != nil || !strings.Contains(out, "yon up") {
+		t.Errorf("join a service with a login = %q (%v), want it deployed and yon up named", out, err)
 	}
 }

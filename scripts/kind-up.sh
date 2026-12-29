@@ -52,6 +52,7 @@ if [ "$TARGET" = server ]; then
   DOMAIN=$(setting YON_DOMAIN domain)
   YON_PLATFORM=$(setting YON_PLATFORM platform)
   YON_SITE=$(setting YON_SITE site); YON_SITE=${YON_SITE:-local}
+  YON_REPO_URL=$(setting YON_REPO_URL repo)
   # letsencrypt-staging for a first bring-up: untrusted certs, so logins fail until letsencrypt.
   # yon-ca: the CA above, for a server Let's Encrypt can't reach.
   YON_ISSUER=$(setting YON_ISSUER issuer); YON_ISSUER=${YON_ISSUER:-letsencrypt}
@@ -67,6 +68,12 @@ if [ "$TARGET" = server ]; then
     bad YON_DOMAIN domain "the domain whose *.<domain> points at the server" "$DOMAIN"
   [[ $YON_PLATFORM =~ ^$LABEL$ ]] || bad YON_PLATFORM platform "the business's platform name" "$YON_PLATFORM"
   [[ $YON_SITE =~ ^$LABEL$ ]] || bad YON_SITE site "the settings folder this place uses (lower-case letters, digits, -)" "$YON_SITE"
+  WANT_REPO="the https git URL of the business's own repo, which holds its platforms/ (start one from docs/business-template)"
+  [[ $YON_REPO_URL =~ ^https://[A-Za-z0-9._:-]+(/[A-Za-z0-9._~-]+)+$ ]] || bad YON_REPO_URL repo "$WANT_REPO" "$YON_REPO_URL"
+  # Never this one: ArgoCD refuses an app that reads two revisions of a repo. Compared as it does.
+  same() { local u=${1,,}; echo "${u%.git}"; }
+  [ "$(same "$YON_REPO_URL")" != "$(same "$(sed -n 's/^ *repoURL: //p' clusters/server.yaml | head -1)")" ] ||
+    bad YON_REPO_URL repo "$WANT_REPO, not the YON repo itself" "$YON_REPO_URL"
   case $YON_ISSUER in
     letsencrypt|letsencrypt-staging) LOCAL_CA= ;;
     # Not Let's Encrypt's then, only the realm owner's address
@@ -88,7 +95,7 @@ except ValueError: sys.exit(1)' "$YON_ADMIN_CIDRS" ||
   case $YON_PLATFORM in sandbox|yon)
     echo "server: YON_PLATFORM=$YON_PLATFORM is reserved: pick the business's own name" >&2; exit 1 ;;
   esac
-  export YON_DOMAIN=$DOMAIN YON_PLATFORM YON_SITE # app-clients.sh, Step 10
+  export YON_DOMAIN=$DOMAIN YON_PLATFORM YON_SITE YON_REPO_URL # app-clients.sh, Step 10
   # YON never installs on the server itself: it writes clusters/server/bootstrap.sh
   # filled in, for the owner to run there, then fetches k3s's kubeconfig over
   # SSH as context server once k3s is up.
@@ -362,6 +369,26 @@ EOF
   else
     kubectl -n yon-system delete secret yon-git-read --ignore-not-found >/dev/null
   fi
+  # ArgoCD reads a private business repo with its own token. No token = no Secret: one
+  # without credentials would shadow yon-repo-creds.
+  if [ -s "$YON_HOME/repo-token" ]; then
+    apply_secret <<EOF
+apiVersion: v1
+kind: Secret
+metadata:
+  name: platform-repo
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: repository
+stringData:
+  type: git
+  url: "$YON_REPO_URL"
+  username: yon
+  password: "$(<"$YON_HOME/repo-token")"
+EOF
+  else
+    kubectl -n argocd delete secret platform-repo --ignore-not-found >/dev/null
+  fi
   # Off-box backups (docs/agents/server-backups.md): one file per Secret key
   BACKUP=$YON_HOME/backup-s3
   if [ -s "$BACKUP/ENDPOINT" ] && [ -s "$BACKUP/BUCKET" ] && [ -s "$BACKUP/ACCESS_KEY_ID" ] &&
@@ -371,8 +398,8 @@ EOF
     BACKUP_OFF=1
   fi
 fi
-# Deploy Jobs push to main with a second, write-scoped PAT (Contents read/write,
-# YON repo only). Optional: no file = in-cluster deploys stay off.
+# Deploy Jobs push to main with a second, write-scoped PAT (Contents read/write, only
+# on the repo holding platforms/: a server's `repo`, elsewhere the one ArgoCD reads). Optional: no file = in-cluster deploys stay off.
 if [ -f "$YON_HOME/github-push-token" ]; then
   kubectl create namespace yon-system --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   apply_secret <<EOF
@@ -432,56 +459,9 @@ if [ "$TARGET" = server ]; then
     tr ' ' '\n' | grep -m1 -xE '[0-9]{1,3}(\.[0-9]{1,3}){3}') || { echo "server: the node has no IPv4 address" >&2; exit 1; }
 fi
 sed -e "s|@YON_DOMAIN@|$DOMAIN|" -e "s|@YON_PLATFORM@|${YON_PLATFORM:-}|" -e "s|@YON_SITE@|${YON_SITE:-}|" \
+  -e "s|@YON_REPO_URL@|${YON_REPO_URL:-}|" \
   -e "s|@YON_ACME_EMAIL@|${YON_ACME_EMAIL:-}|" -e "s|@YON_ISSUER@|${YON_ISSUER:-}|" -e "s|@YON_ADMIN_CIDRS@|${YON_ADMIN_CIDRS:-}|" \
   -e "s|@YON_NODE_IP@|${YON_NODE_IP:-}|" -e "s|@YON_RELEASE@|${YON_RELEASE:-}|" "clusters/$TARGET.yaml" | kubectl apply -f -
-# server: the business's own repo (docs/business-template), optional. ArgoCD
-# syncs its argocd/ dir with this server's settings, so edits land by themselves.
-# A private repo reads with $YON_HOME/business-token (Contents read-only).
-BUSINESS_REPO=$([ "$TARGET" != server ] || setting YON_BUSINESS_REPO business-repo)
-if [ -n "$BUSINESS_REPO" ]; then
-  [[ $BUSINESS_REPO =~ ^https://[A-Za-z0-9._:-]+(/[A-Za-z0-9._~-]+)+$ ]] || bad YON_BUSINESS_REPO business-repo "an https git URL" "$BUSINESS_REPO"
-  # A token removed: apply alone would keep the old credentials (stringData keys belong to no field manager)
-  [ -s "$YON_HOME/business-token" ] || kubectl -n argocd delete secret business-repo --ignore-not-found >/dev/null
-  apply_secret <<EOF
-apiVersion: v1
-kind: Secret
-metadata:
-  name: business-repo
-  namespace: argocd
-  labels:
-    argocd.argoproj.io/secret-type: repository
-stringData:
-  type: git
-  url: "$BUSINESS_REPO"
-$(# No token = no credentials: an empty password would fail a public repo, and shadow yon-repo-creds
-  [ ! -s "$YON_HOME/business-token" ] || printf '  username: yon\n  password: "%s"\n' "$(<"$YON_HOME/business-token")")
-EOF
-  kubectl apply -f - <<EOF
-apiVersion: argoproj.io/v1alpha1
-kind: Application
-metadata:
-  name: business
-  namespace: argocd
-spec:
-  project: default
-  source:
-    repoURL: "$BUSINESS_REPO"
-    targetRevision: main
-    path: argocd
-    directory:
-      jsonnet:
-        extVars:
-          - { name: repo, value: "$BUSINESS_REPO" }
-          - { name: domain, value: "$DOMAIN" }
-          - { name: issuer, value: "$YON_ISSUER" }
-          - { name: site, value: "$YON_SITE" }
-          - { name: release, value: "$YON_RELEASE" }
-  destination: { server: https://kubernetes.default.svc, namespace: argocd }
-  syncPolicy:
-    automated: { prune: true, selfHeal: true }
-    syncOptions: [ServerSideApply=true]
-EOF
-fi
 # The ingress URL needs ingress-nginx, cert-manager and Keycloak, which take
 # minutes to sync; port-forward works now. 80 because server.insecure (TLS ends
 # at the ingress), 8090 because kind.yaml holds host 8080. Admin, since SSO

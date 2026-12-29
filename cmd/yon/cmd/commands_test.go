@@ -190,7 +190,7 @@ func TestAddDryRunWritesNothing(t *testing.T) {
 	if calls() != "" {
 		t.Errorf("dry run ran tools:\n%s", calls())
 	}
-	if _, err := os.Stat(filepath.Join(root, "platforms")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "platforms", "sandbox")); !os.IsNotExist(err) {
 		t.Error("dry run wrote into the repo")
 	}
 	if n := strings.TrimSpace(git(origin, "rev-list", "--count", "main")); n != "1" {

@@ -523,7 +523,7 @@ func (s *Server) writeRequest(w http.ResponseWriter, r *http.Request, v any) boo
 		return false
 	}
 	if !on {
-		httpError(w, http.StatusServiceUnavailable, "deploys disabled: no push token ($YON_HOME/github-push-token, then yon up)")
+		httpError(w, http.StatusServiceUnavailable, "deploys disabled: no push token (a token that can write to the repo holding platforms/, in $YON_HOME/github-push-token, then yon up)")
 		return false
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v); err != nil {

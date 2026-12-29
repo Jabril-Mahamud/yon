@@ -33,7 +33,7 @@ Two kinds of platform, with the same YON charts and CLI on both:
 - **Telemetry:** stays in the business's account. Each cluster runs a small Prometheus, Loki and Tempo (single-binary sizes), with Grafana for its members.
   - OTel and Tempo stay the standard, so apps instrument the same way everywhere.
   - The operator reads it through a cross-account role, never by copying it out.
-- **GitOps (pull model):** each business cluster runs its own ArgoCD, pulling only that business's own private repo. The YON charts come straight from the YON repo at a version tag (`<chart>-v<version>`), the values from the business repo, through ArgoCD multi-source Applications (`docs/business-template`; amended 2026-12-18 from OCI charts, which needed a registry for no gain over a tag).
+- **GitOps (pull model):** each business cluster runs its own ArgoCD, pulling only that business's own private repo. The YON charts come straight from the YON repo at the release tag its server runs, the values from the business repo (`docs/business-template`), through ArgoCD multi-source Applications (`clusters/server/addons/platform.jsonnet`; amended 2026-12-18 from OCI charts, which needed a registry for no gain over a tag).
   - No central ArgoCD holds credentials to every business cluster: compromising the operator's tooling doesn't hand over every business.
   - This also makes 0001's "Leaving YON" literal: the business already owns its account, repo, images and data.
 

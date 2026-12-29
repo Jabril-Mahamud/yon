@@ -1,5 +1,5 @@
-# Tags each chart's version when a chart changes on main, so business repos can
-# pin it (docs/business-template). Only a new version gets a tag; an existing
+# Tags each chart's version when a chart changes on main, so a k3s install's
+# own repo can pin it (docs/k3s.md). Only a new version gets a tag; an existing
 # tag is never moved. tests/chart-version.sh makes sure a changed chart bumps.
 name: chart-tags
 on:

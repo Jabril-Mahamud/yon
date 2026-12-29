@@ -21,7 +21,7 @@ var newAuth bool
 
 func init() {
 	// ponytail: platform plumbing only; the starter reading OIDC_* is a follow-up.
-	newCmd.Flags().BoolVar(&newAuth, "auth", true, "register a Keycloak OIDC client and inject OIDC_* env (default false on k3s)")
+	newCmd.Flags().BoolVar(&newAuth, "auth", true, "register a Keycloak OIDC client and inject OIDC_* env (default true on Kind only)")
 	rootCmd.AddCommand(newCmd)
 }
 
@@ -30,11 +30,14 @@ func runNew(cmd *cobra.Command, args []string) error {
 	if !internal.ValidName(name) {
 		return fmt.Errorf("%q isn't a valid app name (lowercase letters, digits, dashes)", name)
 	}
-	// k3s has no TLS on *.home, so auth can't be the default there
-	if !cmd.Flags().Changed("auth") {
-		newAuth = internal.Target() != "k3s"
+	// These two before Scaffold: a failure after it leaves a half-made app dir behind.
+	if err := checkBuild(); err != nil {
+		return err
 	}
-	// Before Scaffold: a failure after it leaves a half-made app dir behind.
+	// The default is what the target can do (checkAuth)
+	if !cmd.Flags().Changed("auth") {
+		newAuth = checkAuth(true) == nil
+	}
 	if err := checkAuth(newAuth); err != nil {
 		return err
 	}

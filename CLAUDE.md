@@ -36,7 +36,7 @@ platforms/<platform>/         ← services/<svc>/ (service.yaml + local/values.y
   sandbox/                    ← Kind only (team-alpha/beta fixtures); yon add / project create write here on Kind
 charts/yon-service/         ← renders a service (Deployment, Ingress, DB, ExternalSecret)
 charts/yon-project/         ← renders a project (ns, RBAC, quota, netpol)
-docs/business-template/      ← skeleton of a business's own repo: its platform + ApplicationSets, which each server gives its own settings and release
+docs/business-template/      ← skeleton of a business's own repo: its platform. A server requires one (`$YON_HOME/repo`) and never reads platforms/ here
 cmd/yon/                    ← the CLI (cobra); internal/templates/ = yon new starter
 web/                          ← YON UI (React + Vite + TanStack Router/Query); builds into cmd/yon/internal/ui/dist, embedded by `yon serve`
 scripts/kind-up.sh            ← cluster bring-up (yon up): registry, auth config, kind or k3s, ArgoCD
@@ -93,7 +93,7 @@ mise.toml                     ← railpack + kuttl versions
 13. Keycloak keeps its realm in Postgres (YonPostgres `keycloak` on yon-pg): `--import-realm` only seeds an empty DB, and realm.yaml edits apply on the next `yon up` (app-clients.sh overwrites its users, groups and clients; sessions end, app clients stay; deletions don't propagate). Users need fixed `id`s, or `sub` changes and Grafana can't match its users. Roles come from groups only (`oidc:` prefix on the apiserver)
 15. A failing auto-sync retries the revision it started on, not the newest commit: a fix merged mid-retry waits for the retries to run out
 16. ArgoCD reaches another Kind cluster by container name (`kind get kubeconfig --internal`), never via 127.0.0.1
-17. ArgoCD reads the YON repo without credentials, or for a private one through the `yon-repo-creds` repo-creds secret (url prefix = `origin`'s owner) that kind-up writes from `$YON_HOME/github-token` (fine-grained PAT, Contents read-only, never in git). No token file = the secret is removed on Kind and servers, kept on k3s. On Kind the manifests must name `origin`: `scripts/use-fork.sh`, and kind-up checks the pushed `main`
+17. ArgoCD reads the YON repo without credentials, or for a private one through the `yon-repo-creds` repo-creds secret (url prefix = `origin`'s owner) that kind-up writes from `$YON_HOME/github-token` (fine-grained PAT, Contents read-only, never in git). No token file = the secret is removed on Kind and servers, kept on k3s. A server's business repo has its own read token (`$YON_HOME/repo-token`, secret `platform-repo`); `github-push-token` writes to the repo holding platforms/, never this one there. On Kind the manifests must name `origin`: `scripts/use-fork.sh`, and kind-up checks the pushed `main`
 18. Target lives in `$YON_HOME/target` (`kind`/`k3s`/`server`); CLI and scripts pick the kubectl context from it. `yon down` refuses on k3s (host's cluster). Kind and k3s can't run at once (8080, 127.0.0.1:443)
 20. Keycloak has no fixed hostname (`KC_HOSTNAME_STRICT=false`): `iss` is the request's host. Host clients (apiserver, ArgoCD, Grafana, kubectl) use `keycloak.yon.localhost`; phone/LAN logins (oauth2-proxy) use `keycloak.home` (k3s Ingress: `/realms/yon` + `/resources` only). A refresh token only works at the host that issued it: never mix the two names in one client
 21. Guard (root) and a k3s install's own apps (root-k3s) aren't wave-ordered across roots: check the binding exists before a project pod needs it

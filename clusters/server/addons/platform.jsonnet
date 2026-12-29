@@ -1,15 +1,12 @@
 // Kind's projects, services and project-services ApplicationSets, reading one
 // business's platform (YON_PLATFORM) instead of sandbox. No homelab platform
 // ever syncs here: the paths name this one platform only.
-// Charts come from the release tag, the platform's files from main. A service
+// Charts come from this repo's release tag, the platform's files from the business's
+// own repo at main. A service
 // runs here only if it has this site's folder (services/<svc>/<site>/).
 // Hardened as ADR 0003 asks, and enforced: valuesObject outranks the
 // project.yaml/service.yaml value files, so git can't opt a project out.
 local server = import 'server.libsonnet';
-// ArgoCD refuses one app reading two revisions of the same repo, and tells repos
-// apart by URL (its NormalizeGitURL): the trailing slash makes main a clone of its own.
-// shortcut: relies on that, until the business's platform always has its own repo.
-local valuesRepo = server.repo + '/';
 local dir = 'platforms/' + server.platform;
 // Where <svc> sits in the generator's path. The site's folder is the last
 // segment, so .path.basename no longer names the service.
@@ -35,7 +32,9 @@ local hardening = {
   // Pod Security restricted, default-deny egress (public addresses, YON's own
   // services and this server's ingress only), and no host access for
   // project-guard to grant
-  projects: { podSecurity: 'restricted', frontDoor: [server.nodeIP + '/32'], project: {
+  // One AppProject per project: its service apps read these two repos and deploy
+  // into its own namespace, nothing else.
+  projects: { argoProject: true, sourceRepos: [server.repo, server.platformRepo], podSecurity: 'restricted', frontDoor: [server.nodeIP + '/32'], project: {
     restrictEgress: true, privileged: false, hostPaths: [], hostPorts: [],
   } },
   // A platform service's own namespace, the same way. project-services run in
@@ -61,7 +60,7 @@ local appset(text) =
   local n = s.metadata.name;
   local spec = s.spec.template.spec;
   s { spec+: {
-    generators: [g { git+: { directories: [{ path: paths[n] }] } } for g in s.spec.generators],
+    generators: [g { git+: { repoURL: server.platformRepo, directories: [{ path: paths[n] }] } } for g in s.spec.generators],
     template+: {
       metadata+: { name: names[n] },
       spec: {
@@ -69,11 +68,12 @@ local appset(text) =
         for k in std.objectFields(spec)
         if k != 'source'
       } + {
+        [if n == 'project-services' then 'project']: project,
         [if n == 'services' then 'destination']: spec.destination { namespace: svc.services },
         sources: [
           server.params(spec.source { targetRevision: server.release }, if n == 'projects' then noVolumes else params)
           + { helm+: { valueFiles: ['$values/' + f for f in files[n]], valuesObject: hardening[n] } },
-          { repoURL: valuesRepo, targetRevision: 'main', ref: 'values' },
+          { repoURL: server.platformRepo, targetRevision: 'main', ref: 'values' },
         ],
       },
     },
