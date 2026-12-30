@@ -68,7 +68,7 @@ mise.toml                     ← railpack + kuttl versions
 2. Roots need `directory.recurse: true` or subfolders never sync (still shows Synced)
 3. Image `USER` must be numeric or `runAsNonRoot` gives `CreateContainerConfigError`
 4. Crossplane managed resources need explicit `providerConfigRef`, else they wait for `default`
-5. Use `xpkg.crossplane.io`, not `xpkg.upbound.io` (stale tags). Crossplane pinned 1.x.
+5. Use `xpkg.crossplane.io`, not `xpkg.upbound.io` (stale tags). Crossplane runs 2.x; our XRD, claims and provider-sql resources stay v1-style (legacy, still supported).
 6. provider-sql wants `endpoint`, CNPG writes `host` — kind-up.sh puts `endpoint`/`port` in the superuser secret
 7. `app.kubernetes.io.instance` stays out of selectors (ArgoCD overwrites; selectors immutable)
 8. Containers are a map, not a list (Helm replaces lists)
