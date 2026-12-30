@@ -1,4 +1,6 @@
 service:
+  # Not yon-ui's own name, so granted (addons/host-guard.yaml)
+  hosts: [yon.yon.localhost]
   endpoints:
     internal:
       hosts:

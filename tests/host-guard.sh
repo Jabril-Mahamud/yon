@@ -126,6 +126,12 @@ for f in platforms/*/projects/*/services/*/service.yaml; do
   if fits "$ns" "$hosts" "$(yq -c '.project.hosts // []' "$(cut -d/ -f1-4 <<<"$f")/project.yaml")"; then
     echo "ok   $f: $hosts"; else echo "FAIL $f: $hosts needs a grant in project.yaml"; FAILED=1; fi
 done
+# So do the YON UI's: refused, it never gets a certificate, and never starts
+UI=(-f addons/yon-system/yon-ui/service.yaml -f addons/yon-system/yon-ui/local/values.yaml)
+UI=$(helm template yon-ui charts/yon-service "${UI[@]}" | yq -s -c '[([.[] | select(.kind == "Ingress") | .spec.rules[].host]),
+  ([.[] | select(.kind == "Namespace") | .metadata.annotations["yon.dev/hosts"] // "" | split(",")[]])]')
+if fits yon-ui "$(jq -c '.[0]' <<<"$UI")" "$(jq -c '.[1]' <<<"$UI")"; then
+  echo "ok   the YON UI's hosts are granted"; else echo "FAIL the YON UI's hosts need service.hosts: $UI"; FAILED=1; fi
 # The checker itself: an ungranted host must fail
 if fits shop '["shop.example.com","grafana.example.com"]' '[]'; then echo "FAIL checker passes an ungranted host (it checks nothing)"; FAILED=1; else echo "ok   checker rejects an ungranted host"; fi
 
