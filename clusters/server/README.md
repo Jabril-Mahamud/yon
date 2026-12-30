@@ -108,6 +108,14 @@ To upgrade, check out the newer tag in your YON checkout and run `yon up --targe
 
 v0.3.0 is the first release a server can run. Cut each release with this file set to its own tag.
 
+## What the bootstrap hardens
+
+- **Secrets are encrypted** in k3s's database. The key is on the same machine (`/var/lib/rancher/k3s/server/cred`): it protects a copied database file, not a machine someone has root on. A rebuilt server makes its own key, so there is none to back up.
+- **Audit log**, `/var/lib/rancher/k3s/server/logs/audit.log`, root only: every change, every read of a Secret, every shell into a pod, and what people read, with the name of who did it. It never holds a request's content. Kept 30 days or about 1 GB, whichever comes first, and only on this machine.
+- **Ubuntu's security updates** install every night. If one needs a reboot, the machine reboots at 06:30 its own time, and every app is down for a few minutes. To pick the moment yourself, set `Automatic-Reboot "false"` in `/etc/apt/apt.conf.d/52yon-unattended-upgrades`.
+
+k3s isn't an Ubuntu package, so this doesn't update it. Do that by hand on the machine, one minor version at a time: `curl -sfL https://get.k3s.io | sudo INSTALL_K3S_VERSION=<version> sh -` (its config stays).
+
 ## Logins
 
 - `owner` (group `yon-admins`) signs in at `https://argocd.<domain>`, `https://grafana.<domain>` and `https://yon.<domain>`. The password is `grep YON_USER_PASSWORD $YON_HOME/keycloak.env`, and the first login sets up TOTP and asks for a name.
