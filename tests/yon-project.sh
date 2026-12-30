@@ -205,6 +205,9 @@ check "volume: ArgoCD never prunes or deletes the PV or PVC" \
   '[.[] | select(.kind | IN("PersistentVolume", "PersistentVolumeClaim")) | .metadata.annotations["argocd.argoproj.io/sync-options"]] | length == 2 and all(. == "Prune=false,Delete=false")'
 check "only the PV is cluster-scoped beside the namespace" \
   'all(.[]; .kind == "Namespace" or .kind == "PersistentVolume" or .metadata.namespace == "team-alpha")'
+OUT=$(helm template team-alpha "$CHART" -f platforms/sandbox/projects/team-alpha/project.yaml --set project.volumes.uploads.size=2Gi 2>/dev/null || echo '{}')
+check "volume without a path: a PVC on the default storage class, no PV" \
+  '([.[] | select(.kind == "PersistentVolume")] == []) and (.[] | select(.kind == "PersistentVolumeClaim") | .metadata.name == "uploads" and .metadata.labels["yon.dev/project"] == "team-alpha" and (.spec | has("storageClassName") or has("volumeName") | not) and .spec.resources.requests.storage == "2Gi")'
 for bad in relative/dir /mnt/../etc; do
   if helm template team-alpha "$CHART" -f platforms/sandbox/projects/team-alpha/project.yaml --set "project.volumes.v.path=$bad" >/dev/null 2>&1; then
     echo "FAIL volume path $bad is refused"; FAILED=1

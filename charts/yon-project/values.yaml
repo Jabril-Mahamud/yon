@@ -20,9 +20,11 @@ project:
   # Hostnames beyond <project>.<domain> and <project>-<name>.<domain> its services may
   # serve, exact, no port; "*" is the catch-all. Enforced by addons/host-guard.yaml.
   hosts: []
-  # Persistent volumes on host dirs: name -> {path, size}. Each renders a PV pre-bound
-  # to the PVC <name> in this namespace; pods mount it as persistentVolumeClaim.
+  # Persistent volumes: name -> {size, path}. Each is the PVC <name> in this namespace;
+  # pods mount it as persistentVolumeClaim. With a path: that host dir. Without: a new
+  # disk from the cluster's default storage class.
   volumes: {}
+  hostVolumes: true  # false (servers): path is ignored, every volume is a new disk
   privileged: false  # privileged, added caps, Bidirectional mounts, host namespaces.
                      # true: every pod; a list: only pods whose group or service name is in it
   # Default-deny egress, except YON's own (DNS, platform-db, Tempo, the front

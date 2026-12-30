@@ -106,6 +106,44 @@ PY
 then echo "ok   images: backed up layers first, restored on a rebuilt server, another server's bucket refused"
 else echo "FAIL images: sync.py"; FAILED=1; fi
 
+# files.sh, with a stand-in restic: which copy a rebuilt server's new disk gets, and the swap
+FILES=$(yq -s . clusters/server/addons/backups-files.yaml)
+F=$T/files; mkdir -p "$F/bin" "$F/vol/pvc-new_shop_data" "$F/vol/pvc-u2_shop_other"
+echo "$FILES" | yq -r '.[] | select(.kind == "ConfigMap") | .data["files.sh"]' > "$F/files.sh"
+cat > "$F/bin/restic" <<'SH'
+#!/usr/bin/env bash
+echo "$PWD $*" >> "$F/log"
+case "$1" in
+  cat) exit "${CAT:-0}" ;;
+  backup) [ "${PWD##*/}" != "${BROKEN:-}" ] ;;
+  snapshots) case "$*" in *shop/data*) echo '[{"time":"1","tags":["shop/data","disk-old"],"id":"aaaa11","short_id":"aaaa"},{"time":"2","parent":"aaaa11","tags":["shop/data","disk-old"],"id":"bbbb11","short_id":"bbbb"},{"time":"3","tags":["shop/data","disk-new"],"id":"cccc11","short_id":"cccc"}]' ;; *) echo '[]' ;; esac ;;
+  restore) mkdir "$4" && echo "from $2" > "$4/file" ;;
+esac
+SH
+chmod +x "$F/bin/restic"; printf 'new shop data\nu2 shop other\ngone shop later\n' > "$F/list"
+echo live > "$F/vol/pvc-new_shop_data/file"
+files() { env PATH="$F/bin:$PATH" F="$F" BUCKET=b ENDPOINT=https://s3 LIST="$F/list" VOLUMES="$F/vol" "$@" sh "$F/files.sh" > "$F/out" 2>&1; }
+files_ok() {
+  files || return 1
+  grep -q "pvc-new_shop_data backup . .*--tag shop/data --tag disk-new" "$F/log" && grep -q "forget --group-by host,tags" "$F/log" || return 1
+  # One broken disk: the others are still saved, and the job fails
+  : > "$F/log"; if files BROKEN=pvc-new_shop_data; then return 1; fi
+  grep -q "pvc-u2_shop_other backup" "$F/log" || return 1
+  # Can't open the repository: never make a new one, unless there is none
+  : > "$F/log"; if files CAT=12 || grep -q " init" "$F/log"; then return 1; fi
+  files CAT=10 && grep -q " init" "$F/log" || return 1
+  files MODE=restore || return 1
+  [ "$(cat "$F/vol/pvc-new_shop_data/file")" = "from bbbb" ] && [ "$(cat "$F"/vol/pvc-new_shop_data.before-restore-*/file)" = live ] || return 1
+  # Again: nothing happens. By hand: that copy, that disk
+  files MODE=restore && grep -q "shop/data: already restored" "$F/out" || return 1
+  files MODE=restore VOLUME=shop/other SNAPSHOT=dddd && [ "$(cat "$F/vol/pvc-u2_shop_other/file")" = "from dddd" ] || return 1
+  env -u BUCKET sh "$F/files.sh" | grep -q "backups off"
+}
+if files_ok; then echo "ok   files: every disk saved, a new disk gets the old one's newest copy, once"
+else echo "FAIL files: files.sh"; FAILED=1; fi
+check "files: the job may list claims and nothing else" \
+  '.[] | select(.kind == "ClusterRole") | .rules == [{"apiGroups": [""], "resources": ["persistentvolumeclaims"], "verbs": ["list"]}]' "$FILES"
+
 # A server has no homelab HDD: nothing under clusters/server may write there
 if grep -rq '/mnt/hdd' clusters/server 2>/dev/null; then
   echo "FAIL nothing under clusters/server references /mnt/hdd"; FAILED=1

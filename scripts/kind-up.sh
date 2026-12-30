@@ -393,7 +393,9 @@ EOF
   BACKUP=$YON_HOME/backup-s3
   if [ -s "$BACKUP/ENDPOINT" ] && [ -s "$BACKUP/BUCKET" ] && [ -s "$BACKUP/ACCESS_KEY_ID" ] &&
      [ -s "$BACKUP/ACCESS_SECRET_KEY" ] && [ -s "$BACKUP/GPG_PUBLIC_KEY" ]; then
-    # platform-db: the databases and secrets. yon-system: the app images
+    # Encrypts the app disks' backup. Only when missing: a new one can't open the old backups
+    [ -s "$BACKUP/RESTIC_PASSWORD" ] || (umask 077; openssl rand -hex 32 | tr -d '\n' > "$BACKUP/RESTIC_PASSWORD")
+    # platform-db: the databases and secrets. yon-system: the app images and disks
     kubectl create namespace yon-system --dry-run=client -o yaml | kubectl apply -f - >/dev/null
     for NS in platform-db yon-system; do
       kubectl -n "$NS" create secret generic yon-backup-s3 --from-file="$BACKUP" --dry-run=client -o yaml | apply_secret

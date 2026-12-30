@@ -9,12 +9,14 @@ the same, if it runs on another machine).
 | `yon-pg` (Keycloak and every app DB) | barman-cloud plugin: WAL streamed continuously, base backup nightly 03:00 UTC, 30-day retention | `<SERVER_NAME>/` (default `yon-pg/`) |
 | `yon-secrets` (every `yon secret set` source) | CronJob 03:30 UTC, gpg-encrypted to the operator's key | `secrets/yon-secrets-<date>.yaml.gpg` |
 | App images (`yon-registry`) | CronJob 03:45 UTC, new layers only; images the nightly clean-up deleted go here too | `registry/` |
+| App disks (`project.volumes`) | restic CronJob 04:00 UTC, encrypted, changes only, 30 daily copies per disk; the copies of a disk that is gone stay | `files/` |
 
 Each server needs a bucket of its own. The images aren't encrypted by YON, and neither are the databases: keep the bucket private.
 
-Manifests: `clusters/server/addons/backups-postgres.yaml`, `backups-secrets.yaml`, `backups-images.yaml`.
-Everything else is git (ArgoCD rebuilds it). PVCs (`project.volumes`) are not
-backed up yet: a fresh server runs only YON's own platform.
+Manifests: `clusters/server/addons/backups-postgres.yaml`, `backups-secrets.yaml`, `backups-images.yaml`, `backups-files.yaml`.
+Everything else is git (ArgoCD rebuilds it).
+
+Disks are copied while the apps run. A database file on a disk (SQLite) may be caught mid-write and not open again: keep data that matters in Postgres.
 
 ## Set up (once per business)
 
@@ -40,6 +42,8 @@ backed up yet: a fresh server runs only YON's own platform.
    read -rsp 'secret key: ' K; printf %s "$K" > ACCESS_SECRET_KEY
    cp /path/to/yon-backups.pub.asc GPG_PUBLIC_KEY
    ```
+
+   `yon up` adds one more file, `RESTIC_PASSWORD`, which encrypts the disks' backup. Keep a copy in the password manager: without it, nobody can restore them.
 
    Added after the first bring-up? Run `yon up` again, then sync `root-server`: the hook reruns on every sync.
 4. Expire old secrets dumps (the CronJob never deletes):
@@ -141,6 +145,31 @@ kubectl -n yon-system logs job/registry-restore   # new registry: restored <n> f
 
 Apps stuck in `ImagePullBackOff` start within five minutes. Without this step the
 nightly run does the same.
+
+## Restore app disks
+
+On a new server, once the apps' images are back. `$YON_HOME/backup-s3/RESTIC_PASSWORD` must be the old server's before `yon up`. This gives every new disk the newest copy of the one it replaces:
+
+```sh
+files() { # job-name NAME=value...
+  kubectl -n yon-system create job "$1" --from=cronjob/app-files-backup --dry-run=client -o yaml \
+    | kubectl set env --local -f - -o yaml --containers=restic "${@:2}" | kubectl create -f -
+  kubectl -n yon-system wait --for=condition=Complete "job/$1" --timeout=30m
+  kubectl -n yon-system logs "job/$1" -c restic
+}
+files files-restore MODE=restore
+kubectl -n <project> rollout restart deploy   # each project it names
+```
+
+Until that restart an app keeps using its empty disk, and what it writes there is not kept. "No disk yet" means the app hasn't started once: run it again under another job name when it has.
+
+One disk, from an older copy, on any server. The nightly job's log lists the copies:
+
+```sh
+files files-restore-1 MODE=restore VOLUME=<project>/<volume> SNAPSHOT=<id>
+```
+
+The files a restore replaced stay beside the disk, in `/var/lib/rancher/k3s/storage/*.before-restore-*` on the server. Delete them once the app is right.
 
 ## Restore secrets
 

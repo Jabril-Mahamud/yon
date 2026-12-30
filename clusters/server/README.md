@@ -154,6 +154,28 @@ A deploy gives a service the host `<name>.<domain>` (`<project>-<svc>` for a pro
 - Railpack-built images (no Dockerfile) set no `USER` and run as root elsewhere; on a server they run as 65532, which works while the app only reads its own files under `/app`.
 - Root filesystems stay writable (no `readOnlyRootFilesystem`), and an app that needs root, a capability or a host path is refused.
 
+## Files on disk
+
+A project asks for a disk by name and size in its `project.yaml`, and a service mounts it:
+
+```yaml
+project:                      # project.yaml
+  volumes:
+    uploads: { size: 5Gi }
+service:                      # service.yaml
+  volumes:
+    uploads: { persistentVolumeClaim: { claimName: uploads } }
+  deployment:
+    containers:
+      app:
+        volumeMounts: [{ name: uploads, mountPath: /data }]
+```
+
+- It is always a new disk. A `path` (a folder on the host, for Kind and home clusters) is ignored here.
+- The size isn't enforced, and can't be changed later: a full disk is the whole server's problem.
+- Backed up every night, once [backups](../../docs/agents/server-backups.md) are on. Taking the disk out of `project.yaml` keeps it; deleting the project's namespace deletes it.
+- An app with a disk runs as one copy, and stops for a moment on each deploy.
+
 ## Image clean-up
 
 Old app images are cleaned nightly: the newest 5 tags per app and everything in use are kept. Deploys are refused for the few minutes it runs.
