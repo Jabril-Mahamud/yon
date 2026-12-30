@@ -207,6 +207,12 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 - a public GitHub repo deployed from the UI: built, pushed, committed to the business's repo for this site only, and served over HTTPS (the deploy Job used plain http for the throwaway git server, whose CA it doesn't trust);
 - Traefik in place of ingress-nginx: from an app's pod, Keycloak's admin pages answered 403 to spoofed addresses, encoded and `..` paths, and 421 to another host's connection; requests stayed under a second while an app restarted.
 
+**Rehearsed an upgrade and a lost server** on 2026-12-30, in the same kind of container, from v0.4.0 to the code of v0.5.0:
+- the upgrade left the existing databases and secrets in place, and every ArgoCD app got to Synced/Healthy;
+- apps with a disk, and one that starts as root, went in through git and ran. The root one couldn't mount anything, or reach the database, registry, build server, API server or kubelet;
+- a service that asked for `grafana.<domain>` was refused;
+- the server was destroyed and rebuilt from git, `$YON_HOME` and the bucket in 7 minutes. The database, app images and app disks came back by following the [restore guide](../../docs/agents/server-backups.md), and `owner` signed in with the same password and TOTP. Restoring apps' own secrets wasn't repeated.
+
 **Only rendered or run against stand-ins by the tests**, never on a cluster:
 - two servers up on one repo at the same time;
 - `bootstrap.sh` as a cloud VM's user data;
