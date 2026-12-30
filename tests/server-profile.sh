@@ -246,7 +246,7 @@ for P in cloud onprem; do
     '.disable == ["traefik", "servicelb"] and (.["kube-apiserver-arg"] | contains(["oidc-issuer-url=https://keycloak.acme.example/realms/yon", "oidc-client-id=kubernetes", "oidc-username-claim=email", "oidc-username-prefix=oidc:", "oidc-groups-claim=groups", "oidc-groups-prefix=oidc:"]))' "$K3SCFG"
   check "k3s: Secrets encrypted at rest" '."secrets-encryption" == true' "$K3SCFG"
   check "k3s: audit log on, by our policy, for 30 days" \
-    ".[\"kube-apiserver-arg\"] | contains([\"audit-policy-file=$H/$P/etc/audit.yaml\", \"audit-log-path=$H/$P/logs/audit.log\", \"audit-log-maxage=30\"])" "$K3SCFG"
+    ".[\"kube-apiserver-arg\"] | contains([\"audit-policy-file=$H/$P/etc/audit.yaml\", \"audit-log-path=$H/$P/logs/audit.log\", \"audit-log-maxage=30\", \"audit-log-compress=true\"])" "$K3SCFG"
   AUDIT=$(yq . "$H/$P/etc/audit.yaml")
   check "audit: never a request's content (it would hold secret values)" '[.rules[].level] | unique == ["Metadata", "None"]' "$AUDIT"
   check "audit: secrets and shells logged before any reads are dropped" \

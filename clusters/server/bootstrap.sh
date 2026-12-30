@@ -79,8 +79,10 @@ kube-apiserver-arg:
   - "audit-policy-file=$CONF/audit.yaml"
   - "audit-log-path=$LOGS/audit.log"
   - "audit-log-maxage=30"
-  - "audit-log-maxbackup=10"
+  # An idle server writes about 600 MB a day, a 15th of that compressed
+  - "audit-log-maxbackup=200"
   - "audit-log-maxsize=100"
+  - "audit-log-compress=true"
   - "oidc-issuer-url=https://keycloak.@YON_DOMAIN@/realms/yon"
   - "oidc-client-id=kubernetes"
   - "oidc-username-claim=email"
