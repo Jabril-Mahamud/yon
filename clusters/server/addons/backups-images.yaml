@@ -1,0 +1,130 @@
+# Server only: the app images in yon-registry, copied to the same bucket as the
+# other backups. Git says which image each app runs, but only the registry has it.
+#
+# One job, both ways. The volume and the bucket carry the same mark (yon-backup-id)
+# once a backup has run. A volume without it, beside a bucket with one, is a
+# rebuilt server: the job then restores instead, so an empty registry never
+# replaces a good backup. Restore: docs/agents/server-backups.md.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry-backup
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+data:
+  # tests/server-backups.sh runs this against a folder standing in for the bucket
+  sync.py: |
+    import os, sys, uuid
+    from pathlib import Path
+
+    MARK, PREFIX = "yon-backup-id", "registry/"
+
+    def files(root):
+        # _uploads: pushes that haven't finished
+        return {str(p.relative_to(root)) for p in root.rglob("*")
+                if p.is_file() and "_uploads" not in p.parts and p.suffix != ".part"}
+
+    def restore(root, s3, bucket, there):
+        # shortcut: files get today's date, so until the next deploys the clean-up can't
+        # tell which 5 tags are newest. It always keeps the ones in use.
+        # The mark last: a restore cut short starts again. What this server has
+        # already built stays, and no layer is ever half written.
+        missing = sorted(there - files(root), key=lambda k: k == MARK)
+        for k in missing:
+            f = root / k
+            f.parent.mkdir(parents=True, exist_ok=True)
+            part = f.with_name(f.name + ".part")
+            s3.download_file(bucket, PREFIX + k, str(part))
+            part.rename(f)
+        print(f"new registry: restored {len(missing)} files from the backup")
+
+    def backup(root, s3, bucket, there):
+        if not (root / MARK).exists():
+            (root / MARK).write_text(str(uuid.uuid4()))
+        # A push writes its layers first and its tag last. So list the tags first
+        # and upload them last: no tag in the bucket lacks its layers.
+        here = files(root)
+        blob = lambda k: "/blobs/sha256/" in k
+        links = {k: (root / k).read_bytes() for k in here if not blob(k)}
+        blobs = {k for k in files(root) if blob(k)} - there  # a layer never changes
+        for k in sorted(blobs):
+            s3.upload_file(str(root / k), bucket, PREFIX + k)
+        for k, body in links.items():
+            s3.put_object(Bucket=bucket, Key=PREFIX + k, Body=body)
+        # What the nightly clean-up (registry-gc.yaml) deleted here
+        gone = there - files(root)
+        for k in sorted(gone, key=blob):
+            s3.delete_object(Bucket=bucket, Key=PREFIX + k)
+        print(f"saved {len(blobs)} new layers, {len(links)} tags and links; removed {len(gone)}")
+
+    def main(root, s3, bucket):
+        pages = s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=PREFIX)
+        there = {o["Key"][len(PREFIX):] for page in pages for o in page.get("Contents", [])}
+        if (root / MARK).exists():
+            mine = (root / MARK).read_text()
+            if MARK in there and s3.get_object(Bucket=bucket, Key=PREFIX + MARK)["Body"].read().decode() != mine:
+                sys.exit("the bucket holds another server's images: give each server its own bucket")
+            backup(root, s3, bucket, there)
+        elif MARK in there:
+            restore(root, s3, bucket, there)
+        else:
+            backup(root, s3, bucket, there)
+
+    if __name__ == "__main__":
+        if "BUCKET" not in os.environ:
+            print("no yon-backup-s3 Secret: backups off")
+            sys.exit()
+        import boto3
+        main(Path("/var/lib/registry"), boto3.client("s3"), os.environ["BUCKET"])
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: registry-backup
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  # After the databases (03:00) and secrets (03:30), before the clean-up (04:43)
+  schedule: "45 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: { app: registry-backup }
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            seccompProfile: { type: RuntimeDefault }
+          volumes:
+            - { name: script, configMap: { name: registry-backup } }
+            - { name: data, persistentVolumeClaim: { claimName: registry } }
+          containers:
+            - name: sync
+              # yon-pg's own image: boto3 (barman-cloud's) is already in it
+              image: ghcr.io/cloudnative-pg/postgresql@sha256:48a0038fdd9672d12853d5300666b2592f97f9d34a993ea42e3ecb5a9a5e43e3
+              command: [python3, /script/sync.py]
+              env:
+                - { name: HOME, value: /tmp }
+                # A checksum newer than most S3-compatible stores: only when asked for
+                - { name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required }
+                - { name: BUCKET, valueFrom: { secretKeyRef: { name: yon-backup-s3, key: BUCKET, optional: true } } }
+                - { name: AWS_ENDPOINT_URL, valueFrom: { secretKeyRef: { name: yon-backup-s3, key: ENDPOINT, optional: true } } }
+                - { name: AWS_ACCESS_KEY_ID, valueFrom: { secretKeyRef: { name: yon-backup-s3, key: ACCESS_KEY_ID, optional: true } } }
+                - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: yon-backup-s3, key: ACCESS_SECRET_KEY, optional: true } } }
+              volumeMounts:
+                - { name: script, mountPath: /script }
+                - { name: data, mountPath: /var/lib/registry }
+              # Root because the registry writes its files as root; owning them is all it needs
+              securityContext:
+                runAsUser: 0
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              resources:
+                limits: { memory: 512Mi }

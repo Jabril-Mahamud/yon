@@ -51,6 +51,61 @@ check "plaintext dump lives in memory only" \
 check "secrets reader is list-only, scoped to yon-secrets" \
   '.[] | select(.kind == "Role") | .metadata.namespace == "yon-secrets" and .rules == [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["list"]}]' "$SEC"
 
+IMG=$(yq -s . clusters/server/addons/backups-images.yaml 2>/dev/null || echo '[]')
+check "images: the job has no Kubernetes token, and no Secret still lets it pass" \
+  '.[] | select(.kind == "CronJob") | .spec.jobTemplate.spec.template.spec | .automountServiceAccountToken == false and ([.containers[0].env[] | .valueFrom.secretKeyRef // empty | .optional] | all and length == 4)' "$IMG"
+# sync.py itself, against a folder standing in for the bucket
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+echo "$IMG" | yq -r '.[] | select(.kind == "ConfigMap") | .data["sync.py"]' > "$T/sync.py"
+if python3 - "$T" <<'PY'
+import contextlib, io, sys
+from pathlib import Path
+T = Path(sys.argv[1]); sys.path.insert(0, str(T)); sys.dont_write_bytecode = True
+import sync
+
+class S3:
+    def __init__(self): self.o, self.log = {}, []
+    def get_paginator(self, _): return self
+    def paginate(self, Bucket, Prefix): return [{}, {"Contents": [{"Key": k} for k in self.o if k.startswith(Prefix)]}]
+    def upload_file(self, f, _, k): self.o[k] = Path(f).read_bytes(); self.log.append(k)
+    def put_object(self, Bucket, Key, Body): self.o[Key] = Body; self.log.append(Key)
+    def get_object(self, Bucket, Key): return {"Body": io.BytesIO(self.o[Key])}
+    def download_file(self, _, k, f): Path(f).write_bytes(self.o[k])
+    def delete_object(self, Bucket, Key): del self.o[Key]
+
+V = "docker/registry/v2/"
+LAYER, TAG = V + "blobs/sha256/aa/aabb/data", V + "repositories/shop/_manifests/tags/1/current/link"
+def put(root, k, body): (root / k).parent.mkdir(parents=True, exist_ok=True); (root / k).write_text(body)
+def run(name, s3):
+    (T / name).mkdir(exist_ok=True)
+    with contextlib.redirect_stdout(io.StringIO()): sync.main(T / name, s3, "b")
+    return {k: (T / name / k).read_text() for k in sync.files(T / name)}
+
+s3 = S3(); s3.o["secrets/dump"] = b"x"
+old = T / "old"; put(old, LAYER, "layer"); put(old, TAG, "sha256:aabb"); put(old, V + "repositories/shop/_uploads/u/data", "half")
+a = run("old", s3)
+assert s3.log.index("registry/" + LAYER) < s3.log.index("registry/" + TAG), "a layer goes up before its tag"
+assert not any("_uploads" in k for k in s3.o)
+s3.log.clear(); run("old", s3); assert "registry/" + LAYER not in s3.log, "a layer goes up once"
+# A rebuilt server that has already built an image of its own
+mine = V + "repositories/yon-ui/_manifests/tags/2/current/link"
+put(T / "new", mine, "sha256:cc"); put(T / "new", TAG, "sha256:newer")
+b = run("new", s3)
+assert b == {**a, mine: "sha256:cc", TAG: "sha256:newer"}, "restored, and its own images kept"
+assert s3.o["registry/" + TAG] == b"sha256:aabb", "a restore writes nothing to the bucket"
+run("new", s3); assert s3.o["registry/" + mine] == b"sha256:cc", "the next run backs up again"
+# The clean-up's deletions follow, and only under registry/
+(T / "new" / TAG).unlink(); run("new", s3)
+assert "registry/" + TAG not in s3.o and "secrets/dump" in s3.o
+# Another server on the same bucket
+put(T / "other", sync.MARK, "someone-else"); before = dict(s3.o)
+try: run("other", s3); sys.exit("another server's bucket was accepted")
+except SystemExit as e: assert "another server" in str(e), e
+assert s3.o == before
+PY
+then echo "ok   images: backed up layers first, restored on a rebuilt server, another server's bucket refused"
+else echo "FAIL images: sync.py"; FAILED=1; fi
+
 # A server has no homelab HDD: nothing under clusters/server may write there
 if grep -rq '/mnt/hdd' clusters/server 2>/dev/null; then
   echo "FAIL nothing under clusters/server references /mnt/hdd"; FAILED=1
