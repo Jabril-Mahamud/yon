@@ -154,9 +154,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "6"
 spec:
   policyName: yon-host-guard
-  # Reports only, for now: Deny in both bindings once every live host outside
-  # its namespace's own names is granted in git.
-  validationActions: [Warn, Audit]
+  validationActions: [Deny]
   # Every namespace YON's charts make, projects and platform services alike
   paramRef:
     selector: { matchLabels: { app.kubernetes.io/managed-by: yon } }
@@ -174,7 +172,7 @@ metadata:
     argocd.argoproj.io/sync-wave: "6"
 spec:
   policyName: yon-host-guard
-  validationActions: [Warn, Audit]
+  validationActions: [Deny]
   paramRef:
     selector: { matchLabels: { app.kubernetes.io/managed-by: yon } }
     parameterNotFoundAction: Deny
