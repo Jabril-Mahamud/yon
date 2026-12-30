@@ -11,9 +11,6 @@
 # yon-pg (addons/infra/cnpg-cluster.yaml) at it, under its own field manager: the
 # root app's apply never owns spec.plugins, so it doesn't strip it, and the
 # shared manifest stays as the homelab renders it.
-# shortcut: no PVC (project.volumes) backups, a fresh server runs only
-# YON's own platform, whose state is Postgres and yon-secrets; add one when a
-# business project mounts a volume.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

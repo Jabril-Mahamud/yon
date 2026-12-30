@@ -36,6 +36,8 @@ local hardening = {
   // into its own namespace, nothing else.
   projects: { argoProject: true, sourceRepos: [server.repo, server.platformRepo], podSecurity: 'restricted', frontDoor: [server.nodeIP + '/32'], project: {
     restrictEgress: true, privileged: false, hostPaths: [], hostPorts: [],
+    // Host dirs as PVs: neither Pod Security nor the guard sees them
+    hostVolumes: false,
   } },
   // A platform service's own namespace, the same way. project-services run in
   // a project's namespace, labelled and guarded above. hosts: a service.yaml
@@ -45,10 +47,6 @@ local hardening = {
   services: { podSecurity: 'restricted', service: { privileged: false, hostPaths: [], hostPorts: [], hosts: [] } },
   'project-services': { podSecurity: 'restricted' },
 };
-// project.volumes are hostPath PVs, which neither Pod Security nor the guard
-// sees. A parameter, not valuesObject: --set null deletes the key, and a null
-// in the Application spec might not survive the API server.
-local noVolumes = [{ name: 'project.volumes', value: 'null' }];
 // Services trust this Keycloak and get their certs from this server's issuer
 local params = [
   { name: 'oidcIssuer', value: server.oidcIssuer },
@@ -71,7 +69,7 @@ local appset(text) =
         [if n == 'project-services' then 'project']: project,
         [if n == 'services' then 'destination']: spec.destination { namespace: svc.services },
         sources: [
-          server.params(spec.source { targetRevision: server.release }, if n == 'projects' then noVolumes else params)
+          server.params(spec.source { targetRevision: server.release }, if n == 'projects' then [] else params)
           + { helm+: { valueFiles: ['$values/' + f for f in files[n]], valuesObject: hardening[n] } },
           { repoURL: server.platformRepo, targetRevision: 'main', ref: 'values' },
         ],

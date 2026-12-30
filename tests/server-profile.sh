@@ -471,7 +471,8 @@ check "projects: restricted egress still reaches the server's own ingress (a pri
 check "projects: default-deny egress" '[.[] | select(.kind == "NetworkPolicy") | .metadata.name] | index("restrict-egress") != null'
 check "projects: the AppProject reads the two repos only, into its own namespace, whatever project.yaml says" \
   "[.[] | select(.kind == \"AppProject\") | .spec | [.sourceRepos, [.destinations[].namespace]]] == [[[\"$YON_URL\", \"$APPS_REPO\"], [\"shop\"]]]"
-check "projects: no hostPath PersistentVolume" '[.[] | select(.kind == "PersistentVolume")] == []'
+check "projects: a volume that names a host dir gets a new disk instead" \
+  '([.[] | select(.kind == "PersistentVolume")] == []) and ([.[] | select(.kind == "PersistentVolumeClaim") | [.metadata.name, .spec.volumeName, .spec.storageClassName]] == [["data", null, null]])'
 # Kind's and the homelab's renders keep no label (the chart default is empty)
 check "charts default to no Pod Security label" '.podSecurity == ""' "$(yq . charts/yon-project/values.yaml)"
 check "service chart defaults to no Pod Security label" '.podSecurity == ""' "$(yq . charts/yon-service/values.yaml)"

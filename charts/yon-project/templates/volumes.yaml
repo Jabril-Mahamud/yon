@@ -1,10 +1,13 @@
 {{- $name := include "project.name" . }}
 {{- /* A static PV per volume on the host dir git names, pre-bound by claimRef to the
 project's PVC of the same name: git grants the dir (tenants can't make PVs), no
-data moves, and no other namespace can bind it. */}}
+data moves, and no other namespace can bind it. Without a path, or where host dirs
+aren't allowed, a plain PVC from the default storage class. */}}
 {{- range $vol, $v := .Values.project.volumes }}
-{{- if or (not (hasPrefix "/" $v.path)) (contains ".." $v.path) }}{{ fail (printf "project.volumes.%s.path must be absolute, without ..: %s" $vol $v.path) }}{{ end }}
 {{- $size := $v.size | default "1Gi" }}
+{{- $host := and $v.path $.Values.project.hostVolumes }}
+{{- if $host }}
+{{- if or (not (hasPrefix "/" $v.path)) (contains ".." $v.path) }}{{ fail (printf "project.volumes.%s.path must be absolute, without ..: %s" $vol $v.path) }}{{ end }}
 ---
 apiVersion: v1
 kind: PersistentVolume
@@ -24,6 +27,7 @@ spec:
   storageClassName: ""
   claimRef: { namespace: {{ $name }}, name: {{ $vol }} }
   hostPath: { path: {{ $v.path }}, type: Directory }
+{{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -36,7 +40,9 @@ metadata:
     {{- include "project.labels" $ | nindent 4 }}
 spec:
   accessModes: [ReadWriteOnce]
+  {{- if $host }}
   storageClassName: ""
   volumeName: {{ $name }}-{{ $vol }}
+  {{- end }}
   resources: { requests: { storage: {{ $size }} } }
 {{- end }}
