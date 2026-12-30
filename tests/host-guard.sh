@@ -75,8 +75,7 @@ check "$VAP | .spec.failurePolicy == \"Fail\"" "failurePolicy Fail (a broken pol
 check "[.[] | .metadata.annotations[\"argocd.argoproj.io/sync-wave\"] | tonumber < 7] | all" "syncs before projects (wave 7)"
 check "[$BIND | .spec.matchResources.namespaceSelector.matchExpressions] | sort == [[{\"key\":\"yon.dev/guarded\",\"operator\":\"Exists\"}], [{\"key\":\"yon.dev/project\",\"operator\":\"Exists\"}]]" \
   "bound to project and platform-service namespaces, addons untouched"
-# Turning it on is changing this line and both bindings to Deny
-check "[$BIND | .spec.validationActions] == [[\"Warn\",\"Audit\"],[\"Warn\",\"Audit\"]]" "both bindings report only, until live hosts are granted"
+check "[$BIND | .spec.validationActions] == [[\"Deny\"],[\"Deny\"]]" "both bindings deny (not just warn or audit)"
 check "($VAP | .spec.paramKind == {\"apiVersion\":\"v1\",\"kind\":\"Namespace\"}) and ([$BIND | .spec.paramRef == {\"selector\":{\"matchLabels\":{\"app.kubernetes.io/managed-by\":\"yon\"}},\"parameterNotFoundAction\":\"Deny\"}] | all)" \
   "checked against every YON namespace"
 check "$VAP | [.spec.matchConstraints.resourceRules[] | [.resources[0], (.operations | sort)]] | sort == [[\"certificaterequests\",[\"CREATE\"]],[\"certificates\",[\"CREATE\",\"UPDATE\"]],[\"ingresses\",[\"CREATE\",\"UPDATE\"]],[\"services\",[\"CREATE\",\"UPDATE\"]]]" \
