@@ -110,7 +110,7 @@ To upgrade, check out the newer tag in your YON checkout and run `yon up --targe
 
 ## Logins
 
-- `owner` (group `yon-admins`) signs in at `https://argocd.<domain>`, `https://grafana.<domain>` and `https://yon.<domain>`. The password is `grep YON_USER_PASSWORD $YON_HOME/keycloak.env`, and the first login sets up TOTP.
+- `owner` (group `yon-admins`) signs in at `https://argocd.<domain>`, `https://grafana.<domain>` and `https://yon.<domain>`. The password is `grep YON_USER_PASSWORD $YON_HOME/keycloak.env`, and the first login sets up TOTP and asks for a name.
 - **kubectl through Keycloak.** The apiserver maps the token's `email` to user `oidc:<email>` and its groups to `oidc:<group>`. `addons/oidc-rbac.yaml` binds `oidc:yon-admins` to cluster-admin, and `charts/yon-project` binds `oidc:<platform>-{admin,member,viewer}` in each project. With [kubelogin](https://github.com/int128/kubelogin) installed (`kubectl krew install oidc-login`):
   ```sh
   kubectl config set-credentials server-oidc \
@@ -170,10 +170,16 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 - the hostname rule warned about `keycloak.`, `yon.` and wildcard hosts; members could change Deployments, not Ingresses or Secrets;
 - the image clean-up ran, kept the image in use and lifted its deploy block, and refused to run while nothing was listed as in use.
 
+**Rehearsed as a second site** on 2026-12-30, from nothing in the same kind of container, with its own settings and keys but the same business repo (not at the same time as the first site):
+- only the services with this site's folder ran;
+- `owner` signed in with a password and TOTP, once for YON, ArgoCD and Grafana, as admin in each;
+- a public GitHub repo deployed from the UI: built, pushed, committed to the business's repo for this site only, and served over HTTPS (the deploy Job used plain http for the throwaway git server, whose CA it doesn't trust);
+- Traefik in place of ingress-nginx: from an app's pod, Keycloak's admin pages answered 403 to spoofed addresses, encoded and `..` paths, and 421 to another host's connection; requests stayed under a second while an app restarted.
+
 **Only rendered or run against stand-ins by the tests**, never on a cluster:
-- two servers on one repo at the same time;
+- two servers up on one repo at the same time;
 - `bootstrap.sh` as a cloud VM's user data;
-- an app deployed from the UI, and a login for a business's app;
+- a login for a business's app;
 
 **Never run at all:**
 - real ACME (HTTP-01 needs public DNS and 80) and real DNS;
@@ -181,7 +187,9 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 - kubelogin against the apiserver;
 - real Hetzner Object Storage;
 - an arm64 machine (the image builds for arm64; nothing ran on one);
-- a private business repo with its token, and a deploy from the UI into it.
+- a private business repo with its token, and a deploy from the UI into it through GitHub.
+
+**Differences from Kind and k3s**, which still run ingress-nginx: request bodies aren't capped at 1 MB, but one that takes over 60 seconds to upload is cut off.
 
 **Known gaps** (most also have a `shortcut:` comment in the code):
 - Railpack images run as uid 65532. They work only if they never write outside `/tmp` or a volume. `readOnlyRootFilesystem` is off.
@@ -189,4 +197,5 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 - Backups: whether app DB passwords match after a restore onto a new server is untested; turning backups on restarts yon-pg once.
 - Apps deploy from the UI only, from GitHub repos, and a login needs an edit by hand ([Deploying apps](#deploying-apps)).
 - On the first `yon up`, the YON UI comes up some minutes after it ends: ArgoCD has been retrying since before its login secret existed. It recovers by itself.
-- A git server whose certificate a private CA signed: ArgoCD doesn't trust it. Add the CA to `argocd-tls-certs-cm` by hand (key: the git host's name); `yon up` itself needs it in the workstation's trust store.
+- App images exist only in the server's own registry, and backups don't include them. A server rebuilt from git brings every app's settings back, but an app deployed from the UI stays in `ImagePullBackOff` until it's deployed again.
+- A git server whose certificate a private CA signed: neither ArgoCD nor the UI's deploy Jobs trust it. For ArgoCD, add the CA to `argocd-tls-certs-cm` by hand (key: the git host's name); `yon up` itself needs it in the workstation's trust store.
