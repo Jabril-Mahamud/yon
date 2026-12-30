@@ -27,6 +27,9 @@ project:
   hostVolumes: true  # false (servers): path is ignored, every volume is a new disk
   privileged: false  # privileged, added caps, Bidirectional mounts, host namespaces.
                      # true: every pod; a list: only pods whose group or service name is in it
+  # Let its services use images that start as root (service.rootImage), each mapped to
+  # an ordinary user on the server. Only matters where podSecurity is restricted.
+  rootImages: false
   # Default-deny egress, except YON's own (DNS, platform-db, Tempo, the front
   # door) and the public internet. No pod of another project or platform, no
   # host port, no private range.

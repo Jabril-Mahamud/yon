@@ -19,7 +19,9 @@ otlpEndpoint: http://tempo.tempo.svc:4318
 # on a server, clusters/server/addons/platform.jsonnet). Empty = no label.
 # restricted also gives every pod and container a compliant securityContext
 # (non-root uid/gid/fsGroup 65532, no privilege escalation, no capabilities,
-# RuntimeDefault seccomp) under the service's own.
+# RuntimeDefault seccomp) under the service's own. service.rootImage: true, for an
+# image that starts as root, runs it in its own user namespace instead (in a
+# project, project.rootImages must allow it).
 podSecurity: ""
 # Signs every TLS Ingress: the local CA, or a server's own choice (clusters/server/addons).
 clusterIssuer: yon-ca

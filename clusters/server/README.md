@@ -152,7 +152,8 @@ A deploy gives a service the host `<name>.<domain>` (`<project>-<svc>` for a pro
 
 - It must work as an arbitrary non-root uid: its files readable by any user, and anything it writes outside `/tmp` goes on a volume (fsGroup 65532 makes it writable). The `yon new` starter's images (numeric `USER`, root-owned read-only app files) already do.
 - Railpack-built images (no Dockerfile) set no `USER` and run as root elsewhere; on a server they run as 65532, which works while the app only reads its own files under `/app`.
-- Root filesystems stay writable (no `readOnlyRootFilesystem`), and an app that needs root, a capability or a host path is refused.
+- Root filesystems stay writable (no `readOnlyRootFilesystem`), and an app that needs an added capability or a host path is refused.
+- **An image that starts as root** (most ready-made ones) needs two switches in git: `rootImages: true` under `project:` in `project.yaml`, and `rootImage: true` under `service:` in `service.yaml`. The app then sees itself as root, but to the server it is an ordinary user with no rights, and it can only touch its own files. Without both, it is refused. Privileged containers, host paths and the host's network stay refused either way. Needs Linux 6.3 or newer (Ubuntu 24.04 has 6.8).
 
 ## Files on disk
 
