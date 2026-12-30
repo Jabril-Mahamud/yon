@@ -162,6 +162,8 @@ check "one ingress: Traefik as class nginx, naming the domain; ingress-nginx is 
   "([.[] | select(.metadata.name == \"ingress-nginx\")] == []) and ($TR | .ingressClass.name == \"nginx\" and .hostNetwork and (.providers.kubernetesIngressNGINX | .enabled and .ingressClassByName and .publishStatusAddress == \"acme.example\"))"
 check "traefik: reads Ingresses only (host-guard sees no other route), no ExternalName, health check on loopback" \
   "$TR | (.providers | .kubernetesCRD.enabled == false and .kubernetesIngress.enabled == false and .kubernetesIngressNGINX.disableSvcExternalName and (has(\"kubernetesGateway\") | not)) and .ports.traefik.hostIP == \"127.0.0.1\" and .api.dashboard == false"
+check "traefik: a restarting app does not hang requests" \
+  "$TR | .providers.kubernetesIngressNGINX.proxyConnectTimeout == 1 and .additionalArguments == [\"--providers.providersThrottleDuration=200ms\"]"
 check "traefik: root only to bind 80 and 443" "$TR | .securityContext.capabilities == {\"drop\": [\"ALL\"], \"add\": [\"NET_BIND_SERVICE\"]}"
 done
 W=''

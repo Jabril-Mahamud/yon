@@ -40,8 +40,13 @@ local server = import 'server.libsonnet';
               publishStatusAddress: server.domain,
               // Such a Service can name any host, 127.0.0.1 included
               disableSvcExternalName: true,
+              // A stopped pod's address answers nothing: at the default 60s, requests
+              // hung for a minute at every restart. Seconds, then the next try.
+              proxyConnectTimeout: 1,
             },
           },
+          // And notice the new pod sooner (default 2s)
+          additionalArguments: ['--providers.providersThrottleDuration=200ms'],
           ingressClass: { name: 'nginx' },
           hostNetwork: true,
           deployment: { dnsPolicy: 'ClusterFirstWithHostNet' },
