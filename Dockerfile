@@ -1,14 +1,14 @@
 # YON in a pod: `yon serve` and the deploy Jobs.
 # No Docker daemon in there: builds go to buildkitd via YON_BUILDKIT.
 # web/ builds into cmd/yon/internal/ui/dist, which go:embed bakes into the binary.
-FROM node:25.9.0-bookworm-slim AS web
+FROM node:26.15.1-bookworm-slim AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM golang:1.26.12-bookworm AS build
+FROM golang:1.27.5-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
