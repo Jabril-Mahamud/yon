@@ -13,6 +13,11 @@ spec:
     # The claims and cluster-scoped provider-sql resources here are v1-style:
     # 2.x still serves them as "legacy" resources.
     targetRevision: "2.4.4"
+    helm:
+      valuesObject:
+        # Every object of a provider at once. At the default 10, an upgrade can
+        # leave the provider without a pod for minutes (crossplane/crossplane#8192)
+        args: [--max-concurrent-package-establishers=300]
   destination:
     server: https://kubernetes.default.svc
     namespace: crossplane-system
