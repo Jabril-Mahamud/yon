@@ -132,7 +132,7 @@ Rerunning `yon add` on an existing service rebuilds it; if the source moved, the
 
 A platform is one user's or business's space; a project is one product inside it, with its own namespace, RBAC, quota and network policies on the shared cluster. The repo mirrors that: `platforms/<platform>/projects/<project>/project.yaml`, its services under `services/<svc>/`. See `GLOSSARY.md`.
 
-On k3s every platform but `sandbox` syncs, so a new platform is just a directory: `yon project create <project> --platform <platform>` writes it, and `yon add --project <project>` finds the project's platform by itself (`--platform` overrides; a new project gets a platform of its own, named after it). Kind syncs `sandbox` only and refuses `--platform`. A service's host is `<project>-<svc>.home`, or `<project>.home` when the service is named after its project (`platforms/shop/projects/shop/services/shop` is `shop.home`); images, secrets and databases keep the full `<project>-<svc>` id.
+On k3s every platform but `sandbox` syncs, so ArgoCD picks up a new platform by itself, though for members other than `yon-admins` you still add its Keycloak groups, and its own Grafana organisation if it should have one: `yon project create <project> --platform <platform>` writes it, and `yon add --project <project>` finds the project's platform by itself (`--platform` overrides; a new project gets a platform of its own, named after it). Kind syncs `sandbox` only and refuses `--platform`. A service's host is `<project>-<svc>.home`, or `<project>.home` when the service is named after its project (`platforms/shop/projects/shop/services/shop` is `shop.home`); images, secrets and databases keep the full `<project>-<svc>` id.
 
 ## Sign-in
 
