@@ -228,9 +228,20 @@ spec:
   destination:
     server: https://kubernetes.default.svc
     namespace: monitoring
+  # The chart makes a new admin password on every render, which restarted Grafana about
+  # once a day. Keep the first one. RespectIgnoreDifferences: a sync leaves them alone too.
+  ignoreDifferences:
+    - kind: Secret
+      name: kube-prometheus-stack-grafana
+      jsonPointers: [/data/admin-password]
+    - group: apps
+      kind: Deployment
+      name: kube-prometheus-stack-grafana
+      jsonPointers: [/spec/template/metadata/annotations/checksum~1secret]
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+      - RespectIgnoreDifferences=true
       - SkipDryRunOnMissingResource=true
