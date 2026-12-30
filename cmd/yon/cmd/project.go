@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -120,6 +121,7 @@ func runProjectList(cmd *cobra.Command, args []string) error {
 		name := filepath.Base(filepath.Dir(f))
 		svcs, _ := filepath.Glob(filepath.Join(root, filepath.Dir(f), "services", "*", "service.yaml"))
 		tv := peaks[name]
+		svcs = slices.DeleteFunc(svcs, func(f string) bool { return internal.Elsewhere(filepath.Dir(f)) })
 		tv.Name, tv.Services = name, len(svcs)
 		projects = append(projects, tv)
 	}
@@ -146,7 +148,7 @@ func runProjectList(cmd *cobra.Command, args []string) error {
 // project never takes databases down as a side effect.
 func runProjectRm(cmd *cobra.Command, args []string) error {
 	name := args[0]
-	root, err := internal.RepoRoot()
+	root, err := freshMain()
 	if err != nil {
 		return err
 	}
@@ -160,9 +162,6 @@ func runProjectRm(cmd *cobra.Command, args []string) error {
 	}
 	if svcs, _ := filepath.Glob(filepath.Join(root, dir, "services", "*")); len(svcs) > 0 {
 		return fmt.Errorf("project %s still has %d services: `yon rm <svc> --project %s` them first", name, len(svcs), name)
-	}
-	if err := internal.OnMain(root); err != nil {
-		return err
 	}
 	if !projectRmYes && !confirm("delete project "+name+" ("+dir+")") {
 		return fmt.Errorf("aborted")

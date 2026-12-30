@@ -58,3 +58,15 @@ func TestRenderChartExists(t *testing.T) {
 		t.Errorf("chart %s: %v", args[2], err)
 	}
 }
+
+// A business repo has no charts/: say so, not helm's "path not found".
+func TestCheckCharts(t *testing.T) {
+	t.Setenv("YON_CHARTS", "")
+	if err := CheckCharts(t.TempDir()); err == nil || !strings.Contains(err.Error(), "YON_CHARTS") {
+		t.Errorf("no charts/: %v, want an error naming YON_CHARTS", err)
+	}
+	t.Setenv("YON_CHARTS", filepath.Join(repoRoot, "charts"))
+	if err := CheckCharts(t.TempDir()); err != nil {
+		t.Errorf("YON_CHARTS set: %v", err)
+	}
+}

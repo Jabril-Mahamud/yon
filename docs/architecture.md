@@ -25,8 +25,8 @@ flowchart TB
   argocd --> plat
 ```
 
-- **Host**: a machine running k3s (`yon up --target k3s`, or a cloud VM with `--target cloud`), or Kind (`kind.yaml`) as the sandbox. YON never runs sudo: on k3s `scripts/kind-up.sh` compares the install's own k3s config with `/etc/rancher/k3s/` and prints what to install. Kind and k3s can't run at the same time on one host (both want 8080 and `127.0.0.1:443`).
-- **YON**: everything under `addons/` (plus the cloud overlay `clusters/cloud/addons/`, or a k3s install's own), one ArgoCD Application per addon.
+- **Host**: a machine running k3s (`yon up --target k3s`, or a business's server with `--target server`), or Kind (`kind.yaml`) as the sandbox. YON never runs sudo: on k3s `scripts/kind-up.sh` compares the install's own k3s config with `/etc/rancher/k3s/` and prints what to install. Kind and k3s can't run at the same time on one host (both want 8080 and `127.0.0.1:443`).
+- **YON**: everything under `addons/` (plus the server overlay `clusters/server/addons/`, or a k3s install's own), one ArgoCD Application per addon.
 - **Platforms**: `platforms/<platform>/`: `sandbox` here, real ones in their owner's repo (`docs/business-template`). A project is one namespace with RBAC, quota, LimitRange and network policies (`charts/yon-project`); a service is one deployable (`charts/yon-service`).
 
 ## Bootstrap and GitOps
@@ -44,7 +44,7 @@ flowchart LR
   appsets --> hps["services<br/>platform services -> yon-service"]
 ```
 
-- ArgoCD tracks `main`: a merge is live.
+- ArgoCD tracks `main` on Kind and k3s: a merge is live. A server reads YON's addons and charts at its release tag (`clusters/server/release`) and the business's `platforms/` from `main` of its own repo (`$YON_HOME/repo`), through ArgoCD multi-source apps.
 - The roots and ArgoCD itself are not self-managed: changes to `clusters/*.yaml` or `argocd-values.yaml` go live through `yon up` (or the equivalent `kubectl apply` / `helm upgrade --reuse-values`).
 - Addons are ordered by `argocd.argoproj.io/sync-wave` (under `metadata.annotations`):
 
@@ -55,7 +55,7 @@ flowchart LR
 | 2 | cert-manager, crossplane, external-secrets, buildkitd |
 | 3 | ClusterIssuer `yon-ca`, provider-sql, secret store, Reloader |
 | 4-5 | kube-prometheus-stack, Loki, Tempo, Alloy |
-| 6 | project guard (ValidatingAdmissionPolicy) |
+| 6 | project guard, host guard (ValidatingAdmissionPolicies) |
 | 7-9 | ApplicationSets (projects, services), yon-ui |
 
 ## Deploying a service
@@ -77,7 +77,7 @@ sequenceDiagram
 ```
 
 - Tags are commit shas and never reused; a rebuild commits a new tag.
-- The UI (`yon serve` behind oauth2-proxy) runs the same flow as a Job in `yon-system`; the push token (`github-push-token`) is what makes it read/write.
+- The UI (`yon serve` behind oauth2-proxy) runs the same flow as a Job in `yon-system`; the push token (`github-push-token`) is what makes it read/write. It commits to the repo holding the platforms: on a server the business's, never YON's.
 
 ## Request path
 
@@ -137,4 +137,4 @@ One: every cluster tracks `main` (one branch since 2026-12).
 ## Constraints that shape it
 
 - **Single node**: no HA; a restart takes everything down and back together.
-- **The repo is the state**: every deploy is a commit, so each install needs a repo it can push to (`scripts/use-fork.sh`). ArgoCD reads a private one with a read-only PAT (`yon-repo-creds`).
+- **The repo is the state**: every deploy is a commit, so each install needs a repo it can push to (`scripts/use-fork.sh`). ArgoCD reads a private one with a read-only PAT (`yon-repo-creds`; a server's business repo has its own, `platform-repo`).

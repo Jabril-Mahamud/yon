@@ -1,17 +1,17 @@
-# Cloud backups and restore
+# Server backups and restore
 
-A business's cloud cluster (one Hetzner VM) has no HDD, so its backups go off
-the box to an S3-compatible bucket in the business's own account (Hetzner
-Object Storage).
+A business's server sends its backups off the box, to an S3-compatible bucket in
+the business's own account (Hetzner Object Storage here; an on-prem S3 store works
+the same, if it runs on another machine).
 
 | What | How | Where in the bucket |
 |---|---|---|
 | `yon-pg` (Keycloak and every app DB) | barman-cloud plugin: WAL streamed continuously, base backup nightly 03:00 UTC, 30-day retention | `<SERVER_NAME>/` (default `yon-pg/`) |
 | `yon-secrets` (every `yon secret set` source) | CronJob 03:30 UTC, gpg-encrypted to the operator's key | `secrets/yon-secrets-<date>.yaml.gpg` |
 
-Manifests: `clusters/cloud/addons/backups-postgres.yaml`, `backups-secrets.yaml`.
+Manifests: `clusters/server/addons/backups-postgres.yaml`, `backups-secrets.yaml`.
 Everything else is git (ArgoCD rebuilds it). PVCs (`project.volumes`) are not
-backed up yet: a fresh cloud cluster runs only YON's own platform.
+backed up yet: a fresh server runs only YON's own platform.
 
 ## Set up (once per business)
 
@@ -28,7 +28,7 @@ backed up yet: a fresh cloud cluster runs only YON's own platform.
    gpg --armor --export-secret-keys "yon backups <business>" > yon-backups.key.asc
    ```
 
-3. Put the settings in `$YON_HOME/backup-s3/`, one file per Secret key. `yon up --target cloud` makes the `yon-backup-s3` Secret from them on every run. Without them it warns that backups are off, and the backup hook skips (the sync still passes):
+3. Put the settings in `$YON_HOME/backup-s3/`, one file per Secret key. `yon up --target server` makes the `yon-backup-s3` Secret from them on every run. Without them it warns that backups are off, and the backup hook skips (the sync still passes):
 
    ```sh
    mkdir -p $YON_HOME/backup-s3 && cd $YON_HOME/backup-s3 && umask 077
@@ -38,7 +38,7 @@ backed up yet: a fresh cloud cluster runs only YON's own platform.
    cp /path/to/yon-backups.pub.asc GPG_PUBLIC_KEY
    ```
 
-   Added after the first bring-up? Run `yon up` again, then sync `root-cloud`: the hook reruns on every sync.
+   Added after the first bring-up? Run `yon up` again, then sync `root-server`: the hook reruns on every sync.
 4. Expire old secrets dumps (the CronJob never deletes):
 
    ```sh
@@ -72,7 +72,7 @@ EOF
 
 ## Restore Postgres
 
-On a new VM after `yon up --target cloud` (same `yon-backup-s3` Secret), or on
+On a new server after `yon up --target server` (same `yon-backup-s3` Secret), or on
 the old one. ArgoCD's fresh `yon-pg` tries to archive into the old archive and
 barman refuses (`Expected empty archive`), so the backups stay untouched.
 Commands run from a checkout of this repo, with `yq` the jq wrapper `tests/` use.
@@ -93,12 +93,12 @@ yq -y --arg old "$OLD" --arg new "$NEW" '
   | .spec.plugins = [{name: "barman-cloud.cloudnative-pg.io", isWALArchiver: true, parameters: {barmanObjectName: "yon-pg-backups", serverName: $new}}]' \
   addons/infra/cnpg-cluster.yaml | kubectl apply --server-side --field-manager=yon-restore -f -
 kubectl -n platform-db wait --for=condition=Ready cluster/yon-pg --timeout=30m
-# 4. Auto-sync back on: yon up re-applies the cloud roots (clusters/cloud.yaml, filled in by kind-up)
-yon up --target cloud
+# 4. Auto-sync back on: yon up re-applies the server roots (clusters/server.yaml, filled in by kind-up)
+yon up --target server
 ```
 
 The superuser password follows the cluster's `yon-pg-superuser` Secret, not the
-backup, so a new VM's `yon up` password works. Restart Keycloak and apps that
+backup, so a new server's `yon up` password works. Restart Keycloak and apps that
 held connections: `kubectl -n keycloak rollout restart deploy`.
 
 ## Restore secrets

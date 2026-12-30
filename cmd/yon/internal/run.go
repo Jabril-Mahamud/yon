@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -40,19 +41,35 @@ func outputWithStderr(stderr io.Writer, name string, args ...string) (string, er
 	return strings.TrimSpace(string(out)), nil
 }
 
-// RepoRoot finds the YON repo, or a business repo (docs/business-template),
-// from the current directory. up and add need it for scripts/ and platforms/,
-// wherever the binary was installed.
+// YonRoot finds the YON repo from the current directory: up runs its scripts.
+func YonRoot() (string, error) {
+	if root, ok := rootWith(filepath.Join("charts", "yon-service", "Chart.yaml")); ok {
+		return root, nil
+	}
+	return "", fmt.Errorf("run this from inside the YON repo: it needs its scripts/")
+}
+
+// RepoRoot finds the repo holding platforms/ from the current directory: a
+// business repo (docs/business-template), or on Kind the YON repo.
 func RepoRoot() (string, error) {
-	root, err := Output("git", "rev-parse", "--show-toplevel")
-	if err == nil {
-		// The service chart marks the YON repo, platforms/ a business repo (an app repo has neither).
-		// shortcut: up, render, validate and --auth still need the YON repo's scripts and charts.
-		for _, marker := range []string{filepath.Join("charts", "yon-service", "Chart.yaml"), "platforms"} {
-			if _, err = os.Stat(filepath.Join(root, marker)); err == nil {
-				return root, nil
-			}
+	if root, err := YonRoot(); err == nil {
+		// ArgoCD there never reads platforms/ here: a push would look fine and deploy nothing.
+		if Target() == "server" {
+			return "", fmt.Errorf("a server's apps live in the business's own repo, not the YON repo: run yon from a checkout of %s", cmp.Or(Config("repo"), "it"))
 		}
+		return root, nil
+	}
+	if root, ok := rootWith("platforms"); ok {
+		return root, nil
 	}
 	return "", fmt.Errorf("run yon from inside the YON repo or a business repo")
+}
+
+func rootWith(marker string) (string, bool) {
+	root, err := outputWithStderr(io.Discard, "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", false
+	}
+	_, err = os.Stat(filepath.Join(root, marker))
+	return root, err == nil
 }

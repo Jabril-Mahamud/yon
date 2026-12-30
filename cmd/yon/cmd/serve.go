@@ -22,7 +22,7 @@ var serveCmd = &cobra.Command{
 
 Needs YON_IMAGE (the image deploy Jobs run) and YON_REPO (the GitOps repo they push to).
 YON_TARGET=k3s builds the Jobs for k3s (host network, platforms/yon/services);
-YON_TARGET=cloud for a cloud VM, passing YON_DOMAIN and YON_PLATFORM on to them.`,
+YON_TARGET=server for a server, passing YON_DOMAIN, YON_PLATFORM and YON_SITE on to them.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		srv := &internal.Server{

@@ -32,7 +32,7 @@ func TestContext(t *testing.T) {
 	if got := Context(); got != "kind-yon" {
 		t.Errorf("no target file: Context() = %q, want kind-yon", got)
 	}
-	for content, want := range map[string]string{"k3s\n": "k3s", "kind": "kind-yon", "cloud\n": "cloud"} {
+	for content, want := range map[string]string{"k3s\n": "k3s", "kind": "kind-yon", "server\n": "server"} {
 		setTarget(t, content)
 		if got := Context(); got != want {
 			t.Errorf("target %q: Context() = %q, want %q", content, got, want)
@@ -66,7 +66,7 @@ func TestRefuseOnK3s(t *testing.T) {
 	if err := refuseOnK3s("delete"); err != nil {
 		t.Errorf("kind target: refuseOnK3s = %v, want nil", err)
 	}
-	for _, target := range []string{"k3s\n", "cloud\n"} {
+	for _, target := range []string{"k3s\n", "server\n"} {
 		setTarget(t, target)
 		if err := refuseOnK3s("delete"); err == nil {
 			t.Errorf("target %q: refuseOnK3s = nil, want error", target)
@@ -74,11 +74,11 @@ func TestRefuseOnK3s(t *testing.T) {
 	}
 }
 
-// A cloud cluster syncs one business's platform (clusters/cloud/addons), so
+// A server syncs one business's platform (clusters/server/addons), so
 // yon writes there or nowhere: never sandbox or a homelab platform.
-func TestCloudPlatform(t *testing.T) {
+func TestServerPlatform(t *testing.T) {
 	t.Setenv("YON_HOME", t.TempDir())
-	setTarget(t, "cloud\n")
+	setTarget(t, "server\n")
 	if _, err := ResolvePlatform(t.TempDir(), "", "shop"); err == nil {
 		t.Error("no YON_PLATFORM: ResolvePlatform = nil error, want one")
 	}
@@ -90,7 +90,7 @@ func TestCloudPlatform(t *testing.T) {
 		t.Errorf("ResolvePlatform = %q, %v; want acme", p, err)
 	}
 	if _, err := ResolvePlatform(t.TempDir(), "media", "shop"); err == nil {
-		t.Error("--platform media on cloud: want an error")
+		t.Error("--platform media on a server: want an error")
 	}
 	root := t.TempDir()
 	for _, p := range []string{"acme", "media"} {
@@ -115,7 +115,7 @@ func TestSetTarget(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(os.Getenv("YON_HOME"), "target")); !os.IsNotExist(err) {
 		t.Error("rejected target still wrote the file")
 	}
-	for _, target := range []string{"k3s", "kind", "cloud"} {
+	for _, target := range []string{"k3s", "kind", "server"} {
 		if err := SetTarget(target); err != nil {
 			t.Fatalf("SetTarget(%q) = %v", target, err)
 		}

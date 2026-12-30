@@ -95,7 +95,7 @@ grep_check "kind-up runs app-clients.sh every yon up (realm sync + app clients)"
 # --import-realm skips an existing realm, and the realm now persists: yon up
 # overwrites realm.yaml's users, groups and clients from the synced ConfigMap,
 # ${VAR}s filled from keycloak.env on the host (secrets via stdin, not argv).
-# A cloud realm adds missing users and groups (TOTP-enrolled users) and overwrites clients, tests/cloud-profile.sh
+# A server's realm adds missing users and groups (TOTP-enrolled users) and overwrites clients, tests/server-profile.sh
 grep_check "app clients: full run overwrites realm.yaml's users, groups (with paths), clients" 'ifResourceExists: "OVERWRITE", users, groups: .*\.path = "/" \+ \.name.*, clients' "$APP"
 grep_check "app clients: realm sync reads the synced ConfigMap" 'get cm keycloak-realm' "$APP"
 grep_check "app clients: realm sync fills \${VAR}s from keycloak.env" 'YON_HOME/keycloak\.env' "$APP"

@@ -1,0 +1,184 @@
+# Which hostnames a namespace may serve, whoever asks (ArgoCD included). Without
+# it a platform's admin, or a service.yaml, could put a page on another team's
+# address or on grafana.<domain>.
+#   Its own names: <namespace>.<domain>, <namespace>-<anything>.<domain>, which
+#   is how yon add names hosts.
+#   Anything else: granted in git, project.hosts (charts/yon-project) or
+#   service.hosts (charts/yon-service), kept as the namespace's yon.dev/hosts
+#   annotation, which only ArgoCD writes. "*" grants the catch-all (a rule with
+#   no host, or a default backend).
+# A host another namespace was granted, or that carries another project's longer
+# name (shop-admin.<domain> against project shop), is refused: params is every
+# YON namespace in turn, and all must pass.
+# shortcut: the domain isn't checked, so a project named like the domain's own
+# first label (acme on acme.com) may serve the bare domain; grant the bare
+# domain to a namespace to reserve it. Hosts already served when another
+# namespace claims them stay until their Ingress changes.
+# shortcut: Ingress only. Traefik's IngressRoute and Gateway API routes need the
+# same rule before their providers are turned on (clusters/server/addons/traefik.jsonnet).
+# Bindings as in project-guard.yaml. Needs k8s >= 1.30.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: yon-host-guard
+  annotations:
+    # Before projects (wave 7), like the project guard
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  failurePolicy: Fail
+  paramKind: { apiVersion: v1, kind: Namespace }
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [networking.k8s.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [ingresses]
+      # A certificate from the shared CA proves any name to whoever trusts it
+      - apiGroups: [cert-manager.io]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [certificates]
+      - apiGroups: [cert-manager.io]
+        apiVersions: ["*"]
+        operations: [CREATE]
+        resources: [certificaterequests]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [services]
+  matchConditions:
+    # An update that changes nothing here passes: finalizers must still come off
+    # an object from before this policy, or its deletion hangs.
+    - name: changed
+      expression: >-
+        request.operation == 'CREATE' || object.spec != oldObject.spec ||
+        (has(object.metadata.annotations) ? object.metadata.annotations : {}) !=
+        (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {})
+    # A project's own Issuer is trusted by nobody else: only the shared ones count
+    - name: shared-issuer
+      expression: >-
+        request.resource.group != 'cert-manager.io' ||
+        (has(object.spec.issuerRef.kind) && object.spec.issuerRef.kind == 'ClusterIssuer')
+  variables:
+    - name: ns
+      expression: "namespaceObject.metadata.name"
+    - name: granted
+      expression: >-
+        has(namespaceObject.metadata.annotations) && 'yon.dev/hosts' in namespaceObject.metadata.annotations
+        ? namespaceObject.metadata.annotations['yon.dev/hosts'].split(',')
+        : []
+    - name: grantedToOther
+      expression: >-
+        params.metadata.name != variables.ns &&
+        has(params.metadata.annotations) && 'yon.dev/hosts' in params.metadata.annotations
+        ? params.metadata.annotations['yon.dev/hosts'].split(',')
+        : []
+    # YON's own addresses: a project of that name doesn't get them
+    - name: reserved
+      expression: "['alertmanager', 'argocd', 'grafana', 'keycloak', 'otlp', 'prometheus', 'yon']"
+    - name: hosts
+      expression: >-
+        request.resource.resource == 'ingresses'
+        ? (has(object.spec.rules) ? object.spec.rules.map(r, has(r.host) && r.host != '' ? r.host : '*') : [])
+          + (has(object.spec.defaultBackend) ? ['*'] : [])
+        : request.resource.resource == 'certificates'
+        ? (has(object.spec.dnsNames) ? object.spec.dnsNames.map(d, d.lowerAscii()) : [])
+          + (has(object.spec.commonName) && object.spec.commonName != '' ? [object.spec.commonName.lowerAscii()] : [])
+        : []
+    # Whole first label: "*.shop.example.com" and "shopping.example.com" aren't shop's
+    - name: foreign
+      expression: >-
+        variables.hosts.filter(h, !(h in variables.granted) && (
+          h.split('.')[0] in variables.reserved ||
+          !(h.split('.')[0] == variables.ns || h.split('.')[0].startsWith(variables.ns + '-'))))
+    - name: taken
+      expression: >-
+        variables.hosts.filter(h, !(h in variables.granted) && (h in variables.grantedToOther || (
+          params.metadata.name.startsWith(variables.ns + '-') &&
+          (h.split('.')[0] == params.metadata.name || h.split('.')[0].startsWith(params.metadata.name + '-')))))
+    # What charts/yon-service sets, and cert-manager's HTTP-01 solver. The rest can
+    # answer for other hosts (server-alias, canary) or send logins elsewhere (auth-url).
+    - name: ingressAnnotations
+      expression: >-
+        ['cert-manager.io/cluster-issuer',
+        'nginx.ingress.kubernetes.io/auth-realm',
+        'nginx.ingress.kubernetes.io/auth-secret',
+        'nginx.ingress.kubernetes.io/auth-type',
+        'nginx.ingress.kubernetes.io/proxy-read-timeout',
+        'nginx.ingress.kubernetes.io/proxy-send-timeout',
+        'nginx.ingress.kubernetes.io/whitelist-source-range']
+  validations:
+    - expression: "size(variables.foreign) == 0"
+      messageExpression: >-
+        'host ' + variables.foreign.join(', ') + ' is not ' + variables.ns + '.<domain> or ' + variables.ns
+        + '-<name>.<domain>: grant it in git (project.hosts, or service.hosts for a platform service)'
+      reason: Forbidden
+    - expression: "size(variables.taken) == 0"
+      messageExpression: "'host ' + variables.taken.join(', ') + ' belongs to ' + params.metadata.name"
+      reason: Forbidden
+    - expression: >-
+        request.resource.resource != 'ingresses' || !has(object.spec.tls) ||
+        object.spec.tls.all(t, !has(t.hosts) || t.hosts.all(h, h in variables.hosts))
+      message: "spec.tls may only name hosts the Ingress has a rule for"
+      reason: Forbidden
+    - expression: >-
+        request.resource.resource != 'ingresses' || !has(object.metadata.annotations) ||
+        object.metadata.annotations.all(k,
+          !(k.contains('ingress.kubernetes.io/') || k.contains('cert-manager.io/')) || k in variables.ingressAnnotations)
+      messageExpression: "'only these Ingress controller and cert-manager annotations are allowed: ' + variables.ingressAnnotations.join(', ')"
+      reason: Forbidden
+    - expression: >-
+        request.resource.resource != 'certificates' || (
+          !(has(object.spec.isCA) && object.spec.isCA) &&
+          !has(object.spec.literalSubject) &&
+          !(has(object.spec.ipAddresses) && size(object.spec.ipAddresses) > 0))
+      message: "a shared issuer signs hostnames only: no isCA, literalSubject or ipAddresses"
+      reason: Forbidden
+    # The names in a CertificateRequest are inside its CSR, which CEL can't read
+    - expression: >-
+        request.resource.resource != 'certificaterequests' ||
+        request.userInfo.username == 'system:serviceaccount:cert-manager:cert-manager'
+      message: "ask a shared issuer with a Certificate, not a CertificateRequest"
+      reason: Forbidden
+    # kube-proxy would send that address's traffic, the ingress's own included, here
+    - expression: >-
+        request.resource.resource != 'services' || !has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0
+      message: "externalIPs can take over another address's traffic"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: yon-host-guard-projects
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  policyName: yon-host-guard
+  # Reports only, for now: Deny in both bindings once every live host outside
+  # its namespace's own names is granted in git.
+  validationActions: [Warn, Audit]
+  # Every namespace YON's charts make, projects and platform services alike
+  paramRef:
+    selector: { matchLabels: { app.kubernetes.io/managed-by: yon } }
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - { key: yon.dev/project, operator: Exists }
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: yon-host-guard-guarded
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  policyName: yon-host-guard
+  validationActions: [Warn, Audit]
+  paramRef:
+    selector: { matchLabels: { app.kubernetes.io/managed-by: yon } }
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - { key: yon.dev/guarded, operator: Exists }

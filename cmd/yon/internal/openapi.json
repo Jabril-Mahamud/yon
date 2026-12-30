@@ -176,7 +176,8 @@
           "groups": { "type": "array", "items": { "type": "string" } },
           "admin": { "type": "boolean" },
           "roles": { "type": "object", "additionalProperties": { "type": "string", "enum": ["viewer", "member", "admin"] }, "description": "the caller's role per platform, from its Keycloak groups" },
-          "deploysEnabled": { "type": "boolean" }
+          "deploysEnabled": { "type": "boolean" },
+          "site": { "type": "string", "description": "the settings folder this cluster uses, <service>/<site>/values.yaml" }
         }
       },
       "Flag": {

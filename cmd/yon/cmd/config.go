@@ -12,7 +12,7 @@ import (
 
 var configCmd = &cobra.Command{
 	Use:   "config",
-	Short: "Sticky CLI settings in $YON_HOME: target (kind, k3s or cloud), project (default --project)",
+	Short: "Sticky CLI settings in $YON_HOME: target (kind, k3s or server), project (default --project)",
 }
 
 func init() {

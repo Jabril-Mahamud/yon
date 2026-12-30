@@ -309,14 +309,16 @@ func TestJobSpecOnK3s(t *testing.T) {
 	}
 }
 
-// Problem: on cloud a deploy Job had Kind's env, so yon add wrote
+// Problem: on a server a deploy Job had Kind's env, so yon add wrote
 // platforms/sandbox (never synced there) on Kind's hosts.
-// Fix: Kind's in-cluster buildkitd and registry, plus YON_TARGET=cloud and the
-// business's domain and platform from yon serve's own env.
-func TestJobSpecOnCloud(t *testing.T) {
+// Fix: Kind's in-cluster buildkitd and registry, plus YON_TARGET=server and the
+// business's domain, platform and site from yon serve's own env.
+func TestJobSpecOnServer(t *testing.T) {
 	t.Setenv("YON_DOMAIN", "acme.example")
 	t.Setenv("YON_PLATFORM", "acme")
-	spec := (&Server{Target: "cloud"}).jobSpec("deploy-1", "1", "web", "", []string{"yon", "add"}, nil, "owner")
+	t.Setenv("YON_SITE", "onprem")
+	t.Setenv("YON_TARGET", "server") // Site() reads it, as in the UI pod
+	spec := (&Server{Target: "server"}).jobSpec("deploy-1", "1", "web", "", []string{"yon", "add"}, nil, "owner")
 	pod := spec["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
 	got := map[string]string{}
 	for _, e := range pod["containers"].([]map[string]any)[0]["env"].([]map[string]any) {
@@ -325,7 +327,7 @@ func TestJobSpecOnCloud(t *testing.T) {
 		}
 	}
 	want := map[string]string{
-		"YON_TARGET": "cloud", "YON_DOMAIN": "acme.example", "YON_PLATFORM": "acme",
+		"YON_TARGET": "server", "YON_DOMAIN": "acme.example", "YON_PLATFORM": "acme", "YON_SITE": "onprem",
 		"YON_BUILDKIT": "tcp://buildkitd.yon-system:1234", "YON_PUSH_REGISTRY": "yon-registry:5001",
 		"YON_PULL_REGISTRY": "yon-registry:5000", "YON_BUILDKIT_TLS": "/etc/buildkit-tls",
 	}
@@ -335,7 +337,7 @@ func TestJobSpecOnCloud(t *testing.T) {
 		}
 	}
 	if _, ok := pod["hostNetwork"]; ok {
-		t.Error("cloud Job must stay on the pod network")
+		t.Error("server Job must stay on the pod network")
 	}
 }
 
@@ -683,15 +685,39 @@ func TestCreateProject(t *testing.T) {
 }
 
 // Problem: Kubernetes expands $(VAR) in a container's env and command, so a build
-// arg of $(GH_TOKEN) became the Job's push token, in a build the deployer controls.
+// arg or login name of $(GH_TOKEN) became the Job's push token: in a build the
+// deployer controls, or in a commit.
 // Fix: jobSpec doubles every $ that came from a request.
 func TestJobSpecKeepsDollarsLiteral(t *testing.T) {
 	argv := []string{"yon", "add", "--build-arg", "X=$(GH_TOKEN)"}
-	spec := (&Server{}).jobSpec("deploy-1", "1", "web", "", argv, nil, "sam")
+	spec := (&Server{}).jobSpec("deploy-1", "1", "web", "", argv, nil, "$(GH_TOKEN)@acme.example")
 	b, _ := json.Marshal(spec["spec"])
-	for _, want := range []string{`"X=$$(GH_TOKEN)"`} {
+	for _, want := range []string{`"X=$$(GH_TOKEN)"`, `{"name":"YON_REQUESTED_BY","value":"$$(GH_TOKEN)@acme.example"}`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("Job lacks %s:\n%s", want, b)
 		}
+	}
+}
+
+// The commit's Requested-by comes from the login headers, for every Job the UI starts.
+func TestJobsNameTheRequester(t *testing.T) {
+	for path, body := range map[string]string{
+		"/api/deploys":  demoDeploy,
+		"/api/projects": `{"name":"shop","platform":"notes"}`,
+	} {
+		f := &fakeKube{}
+		if code, out := call(t, newTestServer(t, f), "POST", path, "yon-admins", body); code != http.StatusAccepted {
+			t.Fatalf("%s = %d %s", path, code, out)
+		}
+		if !strings.Contains(string(f.created[0]), `{"name":"YON_REQUESTED_BY","value":"sam"}`) {
+			t.Errorf("%s: Job doesn't name sam: %s", path, f.created[0])
+		}
+	}
+}
+
+func TestMeNamesTheSite(t *testing.T) {
+	onServer(t, "onprem")
+	if _, body := call(t, newTestServer(t, &fakeKube{}), "GET", "/api/me", "yon-admins", ""); !strings.Contains(body, `"site":"onprem"`) {
+		t.Errorf("/api/me = %s", body)
 	}
 }

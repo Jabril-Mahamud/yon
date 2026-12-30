@@ -69,6 +69,9 @@ func runSecretSet(cmd *cobra.Command, args []string) error {
 	}
 	changed, err := editServiceYAML(root, ref, func(y string) string { return internal.AddSecretKeys(y, keys) },
 		fmt.Sprintf("chore: declare %s secrets on %s", strings.Join(keys, " "), args[0]))
+	if others := internal.OtherSites(filepath.Join(root, ref.Dir)); err == nil && changed && len(others) > 0 {
+		fmt.Printf("now set %s at %s too: its service.yaml is shared\n", strings.Join(keys, " "), strings.Join(others, ", "))
+	}
 	if err == nil && !changed {
 		fmt.Println("updated; the ExternalSecret refreshes within a minute")
 	}
@@ -101,11 +104,22 @@ func runSecretList(cmd *cobra.Command, args []string) error {
 }
 
 func runSecretRm(cmd *cobra.Command, args []string) error {
+	if _, err := freshMain(); err != nil {
+		return err
+	}
 	root, ref, err := locate(args[0], secretProject)
 	if err != nil {
 		return err
 	}
 	key := args[1]
+	y, err := os.ReadFile(filepath.Join(root, ref.Dir, "service.yaml"))
+	if err != nil {
+		return err
+	}
+	// service.yaml is every site's: dropping the key would take it from their pods.
+	if others := internal.OtherSites(filepath.Join(root, ref.Dir)); len(others) > 0 && slices.Contains(internal.DeclaredSecrets(string(y)), key) {
+		return fmt.Errorf("%s also runs at %s with %s: drop it from service.yaml by hand once no site needs it, then rerun this", args[0], strings.Join(others, ", "), key)
+	}
 	// Undeclare first, so the ExternalSecret stops asking for the key.
 	if _, err := editServiceYAML(root, ref, func(y string) string { return internal.RemoveSecretKey(y, key) },
 		fmt.Sprintf("chore: drop secret %s from %s", key, args[0])); err != nil {

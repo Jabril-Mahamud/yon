@@ -307,7 +307,7 @@ func TestBuilderClientCertificate(t *testing.T) {
 	}
 }
 
-// Problem: on cloud the push port only takes buildkitd's certificate, so a
+// Problem: on a server the push port only takes buildkitd's certificate, so a
 // deploy Job can't ask it whether a tag exists.
 // Fix: reads go to YON_PULL_REGISTRY when set.
 func TestPullHost(t *testing.T) {

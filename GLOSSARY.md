@@ -7,7 +7,7 @@ YON                       shared infrastructure, run by the operator
 └── Platform                one per user or business
     └── Project             one product
         └── Service         one deployable thing
-            ├── Environment   dev (prod with the cloud target)
+            ├── Environment   dev (prod with the server target)
             └── Deploy        one release of a service
 ```
 

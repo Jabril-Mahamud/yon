@@ -32,7 +32,7 @@ hostNetwork, so clients keep their own address: [127.0.0.1/32, ::1/128] on a
   annotations:
     {{- if $tls }}
     # cert-manager's ingress-shim makes a Certificate for spec.tls, signed by the
-    # local CA (kind-up.sh). A Let's Encrypt issuer swaps in for the cloud.
+    # local CA (kind-up.sh). A server can swap in Let's Encrypt.
     cert-manager.io/cluster-issuer: {{ .Values.clusterIssuer }}
     {{- end }}
     {{- with $ranges }}

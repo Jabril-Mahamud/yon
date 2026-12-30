@@ -105,6 +105,14 @@ check "host ports annotated comma-joined" \
 check "host access stays on the namespace (nothing else cluster-scoped)" \
   'all(.[]; .kind == "Namespace" or .metadata.namespace == "team-alpha")'
 
+# Hostnames beyond its own, read by addons/host-guard.yaml
+OUT=$(helm template shop "$CHART" --set 'project.name=shop,project.hosts={shop.example.com,*}' 2>/dev/null || true)
+check "extra hosts annotated comma-joined" \
+  '.[] | select(.kind == "Namespace") | .metadata.annotations["yon.dev/hosts"] == "shop.example.com,*"'
+OUT=$(helm template shop "$CHART" --set project.name=shop 2>/dev/null || true)
+check "no extra hosts by default" \
+  '.[] | select(.kind == "Namespace") | .metadata.annotations | has("yon.dev/hosts") | not'
+
 OUT=$(helm template team-alpha "$CHART" -f platforms/sandbox/projects/team-alpha/project.yaml \
   --set 'project.privileged={fetch,player}' 2>/dev/null || true)
 check "privileged as a list: annotated privileged-for, no project-wide label" \

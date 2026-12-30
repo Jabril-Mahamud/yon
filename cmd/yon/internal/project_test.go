@@ -70,16 +70,26 @@ func TestKubeconfig(t *testing.T) {
 	}
 }
 
-// Cloud: the VM's own Keycloak behind a Let's Encrypt cert, so no local CA flag.
-func TestProjectIssuerCloud(t *testing.T) {
-	t.Setenv("YON_TARGET", "cloud")
+// Server: its own Keycloak behind a Let's Encrypt cert, so no local CA flag.
+func TestProjectIssuerServer(t *testing.T) {
+	t.Setenv("YON_TARGET", "server")
 	t.Setenv("YON_DOMAIN", "acme.example")
 	issuer, ca := projectIssuer()
 	if issuer != "https://keycloak.acme.example/realms/yon" || ca != "" {
-		t.Errorf("projectIssuer() = %q, %q; want the cloud issuer and no CA", issuer, ca)
+		t.Errorf("projectIssuer() = %q, %q; want the server issuer and no CA", issuer, ca)
 	}
 	out := Kubeconfig("shop", "https://100.64.0.9:6443", "Q0E=", issuer, ca)
 	if !strings.Contains(out, "--oidc-issuer-url=https://keycloak.acme.example/realms/yon") || strings.Contains(out, "--certificate-authority") {
-		t.Errorf("cloud kubeconfig:\n%s", out)
+		t.Errorf("server kubeconfig:\n%s", out)
+	}
+}
+
+// A server with its own CA: kubelogin has to be told about it, as on Kind.
+func TestProjectIssuerServerLocalCA(t *testing.T) {
+	t.Setenv("YON_TARGET", "server")
+	t.Setenv("YON_DOMAIN", "acme.example")
+	t.Setenv("YON_ISSUER", "yon-ca")
+	if _, ca := projectIssuer(); ca != filepath.Join(Home(), "ca", "ca.crt") {
+		t.Errorf("projectIssuer() CA = %q, want the local CA", ca)
 	}
 }

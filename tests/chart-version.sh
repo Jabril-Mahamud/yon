@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# A chart that changes must bump its Chart.yaml version: business repos pin
-# YON's charts by tag (<chart>-v<version>, docs/business-template), and a tag
+# A chart that changes must bump its Chart.yaml version: a k3s install's own
+# repo pins YON's charts by tag (<chart>-v<version>, docs/k3s.md), and a tag
 # must never mean two different charts. Compares the working tree to origin/main.
 cd "$(dirname "$0")/.."
 

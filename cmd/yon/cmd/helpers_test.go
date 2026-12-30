@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// testRepo is a throwaway YON repo on main with a bare origin, cwd'd into, so
+// testRepo is a throwaway repo holding platforms/ on main with a bare origin, cwd'd into, so
 // RepoRoot, OnMain and Publish run for real. Target is Kind (platforms/sandbox).
 // Returns the checkout and a git runner.
 func testRepo(t *testing.T) (root, origin string, git func(dir string, args ...string) string) {
@@ -31,7 +31,7 @@ func testRepo(t *testing.T) (root, origin string, git func(dir string, args ...s
 	}
 	git(tmp, "init", "-q", "--bare", "-b", "main", origin)
 	git(tmp, "clone", "-q", origin, root)
-	writeFile(t, filepath.Join(root, "charts", "yon-service", "Chart.yaml"), "name: yon-service\n")
+	writeFile(t, filepath.Join(root, "platforms", "README.md"), "")
 	git(root, "add", ".")
 	git(root, "commit", "-qm", "init")
 	git(root, "push", "-q", "origin", "main")
@@ -93,4 +93,14 @@ func stdout(t *testing.T, f func() error) (string, error) {
 
 func lastSubjects(git func(string, ...string) string, origin string, n string) []string {
 	return strings.Split(strings.TrimSpace(git(origin, "log", "-n", n, "--format=%s", "main")), "\n")
+}
+
+// atSite is a deploy Job on one server of business acme; every site shares the repo.
+func atSite(t *testing.T, site string) {
+	t.Helper()
+	t.Setenv("YON_TARGET", "server")
+	t.Setenv("YON_PLATFORM", "acme")
+	t.Setenv("YON_DOMAIN", site+".acme.example")
+	t.Setenv("YON_SITE", site)
+	t.Setenv("YON_BUILDKIT", "tcp://buildkitd.yon-system:1234")
 }

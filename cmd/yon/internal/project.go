@@ -1,6 +1,7 @@
 package internal
 
 import (
+	"cmp"
 	"fmt"
 	"os"
 	"os/exec"
@@ -75,10 +76,14 @@ func ProjectKubeconfig(name string) (string, error) {
 }
 
 // projectIssuer is the Keycloak kubelogin signs in to, and the CA file for its
-// cert: the local CA on Kind and k3s, none on cloud (Let's Encrypt, system roots).
+// cert: the local CA, none on a server with Let's Encrypt (system roots).
 func projectIssuer() (string, string) {
-	if Target() == "cloud" {
-		return "https://keycloak." + CloudDomain() + "/realms/yon", ""
+	if Target() == "server" {
+		issuer := "https://keycloak." + ServerDomain() + "/realms/yon"
+		if cmp.Or(os.Getenv("YON_ISSUER"), Config("issuer")) != "yon-ca" {
+			return issuer, ""
+		}
+		return issuer, filepath.Join(Home(), "ca", "ca.crt")
 	}
 	return Issuer, filepath.Join(Home(), "ca", "ca.crt")
 }

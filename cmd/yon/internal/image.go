@@ -146,7 +146,7 @@ func pushRef(ref string) string {
 	return ref
 }
 
-// pullHost is where to ask the registry what it holds. On cloud, pushes go to a
+// pullHost is where to ask the registry what it holds. On a server, pushes go to a
 // port that only takes buildkitd's certificate; reads have their own.
 func pullHost() string {
 	if r := os.Getenv("YON_PULL_REGISTRY"); r != "" {

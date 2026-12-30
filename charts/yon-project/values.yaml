@@ -17,6 +17,9 @@ project:
   # Host access, enforced by addons/project-guard.yaml. Empty = none.
   hostPaths: []      # path prefixes a hostPath volume may sit under
   hostPorts: []      # hostPort numbers pods may bind
+  # Hostnames beyond <project>.<domain> and <project>-<name>.<domain> its services may
+  # serve, exact, no port; "*" is the catch-all. Enforced by addons/host-guard.yaml.
+  hosts: []
   # Persistent volumes on host dirs: name -> {path, size}. Each renders a PV pre-bound
   # to the PVC <name> in this namespace; pods mount it as persistentVolumeClaim.
   volumes: {}
@@ -34,8 +37,8 @@ project:
 # Where pods reach the cluster's hostNetwork ingress (*.home), as CIDRs, for
 # restrictEgress. Per cluster: clusters/k3s/addons/homelab.yaml sets it.
 frontDoor: []
-# Pod Security level enforced on the namespace (restricted on cloud,
-# clusters/cloud/addons/platform.jsonnet). Empty = no label.
+# Pod Security level enforced on the namespace (restricted on a server,
+# clusters/server/addons/platform.jsonnet). Empty = no label.
 podSecurity: ""
 # Render an ArgoCD AppProject for this project (homelab ApplicationSets set it).
 # The project's service apps then group under it and can only deploy here.

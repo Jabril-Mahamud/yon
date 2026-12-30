@@ -15,6 +15,10 @@ metadata:
     {{- with $svc.hostPorts }}
     yon.dev/host-ports: {{ join "," . | quote }}
     {{- end }}
+    {{- with $svc.hosts }}
+    # Hosts beyond <name>.<domain> (addons/host-guard.yaml)
+    yon.dev/hosts: {{ join "," . | quote }}
+    {{- end }}
   labels:
     {{- include "yon.labels" . | nindent 4 }}
     yon.dev/guarded: "true"

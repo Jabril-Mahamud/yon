@@ -13,7 +13,7 @@ var upCmd = &cobra.Command{
 	Short: "Bring up YON on the target cluster and bootstrap it",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		root, err := internal.RepoRoot()
+		root, err := internal.YonRoot()
 		if err != nil {
 			return err
 		}
@@ -28,6 +28,6 @@ var upCmd = &cobra.Command{
 }
 
 func init() {
-	upCmd.Flags().StringVar(&upTarget, "target", "", "cluster to use from now on: kind, k3s or cloud (default: keep the current one)")
+	upCmd.Flags().StringVar(&upTarget, "target", "", "cluster to use from now on: kind, k3s or server (default: keep the current one)")
 	rootCmd.AddCommand(upCmd)
 }

@@ -5,11 +5,13 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/Jabril-Mahamud/yon/cmd/yon/internal"
 )
 
 var rootCmd = &cobra.Command{
 	Use:   "yon",
-	Short: "Deploy full-stack apps to your own Kubernetes: a Kind sandbox, k3s or a cloud VM",
+	Short: "Deploy full-stack apps to your own Kubernetes: a Kind sandbox, k3s or a server, your own or rented",
 	// Errors are printed once by Execute; cobra's usage dump buries them.
 	SilenceUsage:  true,
 	SilenceErrors: true,
@@ -24,7 +26,7 @@ func init() {
 		if output != "text" && output != "json" {
 			return fmt.Errorf("unknown output %q (text or json)", output)
 		}
-		return nil
+		return internal.CheckSite()
 	}
 }
 

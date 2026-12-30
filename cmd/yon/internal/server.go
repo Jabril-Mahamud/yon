@@ -34,7 +34,7 @@ type Server struct {
 	Image string
 	// YonRepo is the GitOps repo the Jobs clone and push to.
 	YonRepo string
-	// Target is the cluster the Jobs run on (YON_TARGET): "k3s", "cloud" or Kind.
+	// Target is the cluster the Jobs run on (YON_TARGET): "k3s", "server" or Kind.
 	Target string
 	Now    func() time.Time
 	// Clone shallow-clones a repo into a temp dir for /api/repo-needs: the test seam.
@@ -251,7 +251,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user": user(r), "groups": groups(r), "admin": isAdmin(r), "roles": roles(r), "deploysEnabled": on,
+		"user": user(r), "groups": groups(r), "admin": isAdmin(r), "roles": roles(r), "deploysEnabled": on, "site": Site(),
 	})
 }
 
@@ -523,7 +523,7 @@ func (s *Server) writeRequest(w http.ResponseWriter, r *http.Request, v any) boo
 		return false
 	}
 	if !on {
-		httpError(w, http.StatusServiceUnavailable, "deploys disabled: no push token ($YON_HOME/github-push-token, then yon up)")
+		httpError(w, http.StatusServiceUnavailable, "deploys disabled: no push token (a token that can write to the repo holding platforms/, in $YON_HOME/github-push-token, then yon up)")
 		return false
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v); err != nil {
@@ -706,6 +706,8 @@ func (s *Server) jobSpec(jobName, id, service, project string, argv []string, se
 		{"name": "GIT_CONFIG_VALUE_1", "value": "yon"},
 		{"name": "GIT_CONFIG_KEY_2", "value": "user.email"},
 		{"name": "GIT_CONFIG_VALUE_2", "value": "yon@yon.localhost"},
+		// The Job is gone in a week: Publish puts the name in the commit.
+		{"name": "YON_REQUESTED_BY", "value": literal(by)},
 	}
 	pod := map[string]any{"serviceAccountName": "yon-deployer", "restartPolicy": "Never"}
 	var mounts []map[string]any
@@ -724,17 +726,18 @@ func (s *Server) jobSpec(jobName, id, service, project string, argv []string, se
 		// buildkitd only takes clients with this certificate (addons/yon-system/buildkit.yaml)
 		pod["volumes"] = []map[string]any{{"name": "buildkit-tls", "secret": map[string]any{"secretName": "buildkit-client"}}}
 		mounts = []map[string]any{{"name": "buildkit-tls", "mountPath": buildkitTLS, "readOnly": true}}
-		if s.Target != "cloud" {
+		if s.Target != "server" {
 			env = append(env, map[string]any{"name": "YON_PUSH_REGISTRY", "value": "yon-registry:5000"})
 		} else {
-			// Push and read ports differ there (clusters/cloud/addons/registry.yaml);
-			// yon add writes the business's platform on its domain, from yon serve's env.
+			// Push and read ports differ there (clusters/server/addons/registry.yaml);
+			// yon add writes the business's platform and this site on its domain, from yon serve's env.
 			env = append(env,
 				map[string]any{"name": "YON_PUSH_REGISTRY", "value": "yon-registry:5001"},
 				map[string]any{"name": "YON_PULL_REGISTRY", "value": "yon-registry:5000"},
-				map[string]any{"name": "YON_TARGET", "value": "cloud"},
-				map[string]any{"name": "YON_DOMAIN", "value": CloudDomain()},
-				map[string]any{"name": "YON_PLATFORM", "value": CloudPlatform()})
+				map[string]any{"name": "YON_TARGET", "value": "server"},
+				map[string]any{"name": "YON_DOMAIN", "value": ServerDomain()},
+				map[string]any{"name": "YON_PLATFORM", "value": ServerPlatform()},
+				map[string]any{"name": "YON_SITE", "value": Site()})
 		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(secrets)) {

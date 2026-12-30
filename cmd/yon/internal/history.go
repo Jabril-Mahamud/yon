@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -40,9 +39,9 @@ func ParseImages(values string) map[string]string {
 }
 
 // History lists releases of the service at dir, newest first: commits to
-// local/values.yaml whose YON images differ from the one before.
+// this site's values.yaml whose YON images differ from the one before.
 func History(root, dir string) ([]Release, error) {
-	path := filepath.Join(dir, "local", "values.yaml")
+	path := SiteValues(dir)
 	log, err := Output("git", "-C", root, "log", "--format=%h%x09%aI%x09%an%x09%s", "--", path)
 	if err != nil {
 		return nil, err

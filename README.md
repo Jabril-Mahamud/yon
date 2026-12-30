@@ -23,8 +23,8 @@ A personal project, developed in the open.
 
 - **Kind sandbox** (your machine): the place to try it. Follow the quick start.
 - **[k3s](docs/k3s.md)** (an always-on machine at home): in daily use by the author.
-- **[Cloud](clusters/cloud/README.md)** (one VM): rehearsed locally, never run on a real VM, and **not ready for the internet**. Its ingress controller, ingress-nginx, is archived upstream and gets no more security fixes.
-- ingress-nginx, which routes all traffic, is archived upstream and gets no more fixes. It has to be replaced before the cloud profile faces the internet.
+- **[Server](clusters/server/README.md)** (a business's own YON on one Ubuntu machine: [in the cloud](clusters/server/README.md#in-the-cloud), [on-prem](clusters/server/README.md#on-your-own-server) or [both](clusters/server/README.md#both-hybrid)): two sites of one business were each rehearsed locally, one at a time. Never run on a real machine, and **not ready for the internet** yet.
+- ingress-nginx, which routes traffic on Kind and k3s, is archived upstream and gets no more fixes. Servers run Traefik instead.
 
 ## Quick start
 
@@ -95,7 +95,7 @@ yon config set project <p> # default --project; YON_PROJECT works too. `-o json`
 
 ## How it works
 
-1. `yon add` (CLI, or a deploy from the UI, which runs the same command in a Job) builds the image, pushes it to the local registry (`localhost:5001`, tagged with the source's commit sha) and pushes the service to the `main` branch of this repo: `platforms/sandbox/services/<name>/` on the Kind sandbox, the project's own platform on k3s (plain http on `<name>.home`, no `--auth`)
+1. `yon add` (CLI, or a deploy from the UI, which runs the same command in a Job and is the only way on a server) builds the image, pushes it to the local registry (`localhost:5001`, tagged with the source's commit sha) and pushes the service to the `main` branch of this repo: `platforms/sandbox/services/<name>/` on the Kind sandbox, the project's own platform on k3s (plain http on `<name>.home`, no `--auth`)
 2. ArgoCD detects the change and syncs
 3. The chart renders: Deployment, Service, Ingress, DB claim, ExternalSecret
 4. Crossplane provisions a Postgres DB per service
@@ -120,13 +120,13 @@ The repo can say what it needs, so a new service asks for less:
 
 Secrets are prompted and synced through ExternalSecrets. Services with `postgres: true` get `DATABASE_URL` plus the `PG*` vars; a container's own `env` in `service.yaml` overrides them by name and can use `$(PGUSER)` etc., e.g. for a `postgresql+asyncpg://` scheme.
 
-`--auth` (`auth: true`, the default for `yon new`) registers a Keycloak client for the service and injects `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. The app validates tokens itself; YON only hands it the config. Keycloak keeps clients in Postgres; `yon up` re-creates any that are missing.
+`--auth` (`auth: true`, the default for `yon new`; Kind only, [by hand](clusters/server/README.md#deploying-apps) on a server) registers a Keycloak client for the service and injects `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. The app validates tokens itself; YON only hands it the config. Keycloak keeps clients in Postgres; `yon up` re-creates any that are missing.
 
 Rerunning `yon add` on an existing service rebuilds it; if the source moved, the new tag is committed to `main` and ArgoCD rolls the pods. The registry outlives the cluster, so after `yon down` / `up` a rerun is only needed to re-enter `--secret` values.
 
 ## UI
 
-`https://yon.home` on k3s (`https://yon.yon.localhost` on the Kind sandbox): every service with its environments, health, tags and URLs, and deploys from the browser. Log in with Keycloak; users see the platforms their `<platform>-viewer`, `-member` or `-admin` group gives them, members and admins deploy into their platform's projects, and `yon-admins` see and deploy everything. It's `yon serve` behind oauth2-proxy (`addons/yon-system/yon-ui/`); deploys run as Jobs in `yon-system` and need the write-scoped push token (`~/.config/yon/github-push-token`, Contents read/write, only the repo that holds your platforms) at `yon up`. Without it the UI is read-only.
+`https://yon.home` on k3s (`https://yon.yon.localhost` on the Kind sandbox): every service with its environments, health, tags and URLs, and deploys from the browser. Log in with Keycloak; users see the platforms their `<platform>-viewer`, `-member` or `-admin` group gives them, members and admins deploy into their platform's projects, and `yon-admins` see and deploy everything. It's `yon serve` behind oauth2-proxy (`addons/yon-system/yon-ui/`); deploys run as Jobs in `yon-system` and need the write-scoped push token (`~/.config/yon/github-push-token`, Contents read/write, only the repo that holds your platforms: on a server the business's own) at `yon up`. Without it the UI is read-only.
 
 ## Platforms and projects
 
@@ -161,16 +161,16 @@ yon project create team-alpha                # pushes platforms/sandbox/projects
 export KUBECONFIG=$PWD/team-alpha.kubeconfig   # logs in via Keycloak (kubelogin); edit rights in team-alpha only
 ```
 
-Project services live in `platforms/<platform>/projects/<project>/services/<svc>/` (same `service.yaml` + `local/values.yaml` as platform services) and deploy into the project's namespace. Quota defaults are in `charts/yon-project/values.yaml`; override any key under `project.quota` in the project's `project.yaml`.
+Project services live in `platforms/<platform>/projects/<project>/services/<svc>/` (same `service.yaml` + `local/values.yaml` as platform services; on a server the folder is its [site](clusters/server/README.md#both-hybrid)'s) and deploy into the project's namespace. Quota defaults are in `charts/yon-project/values.yaml`; override any key under `project.quota` in the project's `project.yaml`.
 
 ## Stack
 
 - **ArgoCD**: GitOps sync
 - **Crossplane + provider-sql**: per-service Postgres through a `YonPostgres` claim (XRD + Composition, CNPG behind it)
 - **CloudNativePG**: in-cluster Postgres
-- **cert-manager**: TLS for every Ingress from the local CA
+- **cert-manager**: TLS for every Ingress from the local CA, or Let's Encrypt on a server
 - **ExternalSecrets** + **Reloader**: secrets, with restarts on change
-- **ingress-nginx**: routing
+- **ingress-nginx** (Traefik on a server): routing
 - **kube-prometheus-stack**: metrics + dashboards
 - **Loki** + **Alloy**: log aggregation
 - **Tempo**: distributed tracing (apps get `OTEL_*` env injected)
