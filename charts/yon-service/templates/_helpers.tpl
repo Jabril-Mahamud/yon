@@ -52,7 +52,11 @@ would silently replace them */}}
 {{- $pod := deepCopy (.Values.service.pod | default dict) }}
 {{- if hasKey $pod "containers" }}{{ fail "service.pod can't set containers: use deployment.containers or jobs" }}{{ end }}
 {{- if hasKey $pod "volumes" }}{{ fail "service.pod can't set volumes: use service.volumes" }}{{ end }}
-{{- if eq .Values.podSecurity "restricted" }}
+{{- if and (eq .Values.podSecurity "restricted") .Values.service.rootImage }}
+{{- /* Root in the container is an ordinary user on the server */}}
+{{- $_ := set $pod "hostUsers" false }}
+{{- $_ := set $pod "securityContext" (merge ($pod.securityContext | default dict) (dict "seccompProfile" (dict "type" "RuntimeDefault"))) }}
+{{- else if eq .Values.podSecurity "restricted" }}
 {{- /* A numeric user, so runAsNonRoot passes on images with no USER (Railpack's) or a named one; the service's own wins */}}
 {{- $_ := set $pod "securityContext" (merge ($pod.securityContext | default dict) (dict "runAsNonRoot" true "runAsUser" 65532 "runAsGroup" 65532 "fsGroup" 65532 "seccompProfile" (dict "type" "RuntimeDefault"))) }}
 {{- end }}
@@ -132,7 +136,9 @@ batch run, and nothing routes to it */}}
 {{- $env := list }}
 {{- range $platform }}{{ if not (hasKey $own .name) }}{{ $env = append $env . }}{{ end }}{{ end }}
 {{- $_ := set $out "env" (concat $env ($c.env | default list)) }}
-{{- if eq $root.Values.podSecurity "restricted" }}
+{{- if and (eq $root.Values.podSecurity "restricted") $svc.rootImage }}
+{{- $_ := set $out "securityContext" (merge (deepCopy ($c.securityContext | default dict)) (dict "allowPrivilegeEscalation" false)) }}
+{{- else if eq $root.Values.podSecurity "restricted" }}
 {{- /* Every container, init and sidecar too, as Pod Security restricted asks; the container's own settings win.
      shortcut: no readOnlyRootFilesystem, Next.js (the fastapi-nextjs starter) and Railpack apps write under /app; add it once services declare their writable dirs */}}
 {{- $_ := set $out "securityContext" (merge (deepCopy ($c.securityContext | default dict)) (dict "runAsNonRoot" true "allowPrivilegeEscalation" false "capabilities" (dict "drop" (list "ALL")) "seccompProfile" (dict "type" "RuntimeDefault"))) }}

@@ -1,0 +1,58 @@
+# Server only: images that start as root (project.rootImages, service.rootImage).
+# Such a namespace enforces Pod Security baseline instead of restricted, and this
+# puts back what baseline drops: a pod either runs in its own user namespace, where
+# root is an ordinary user to the server, or it meets restricted's rules on users.
+# Checked at pod admission, like addons/project-guard.yaml, which still applies.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: yon-root-images
+  annotations:
+    # Before projects (wave 7), like the project guard
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: podNonRoot
+      expression: >-
+        has(object.spec.securityContext) && has(object.spec.securityContext.runAsNonRoot)
+        && object.spec.securityContext.runAsNonRoot
+    # One bool per container. EphemeralContainer is its own type, so three lists
+    - name: restricted
+      expression: >-
+        object.spec.containers.all(c, has(c.securityContext) &&
+          (has(c.securityContext.runAsNonRoot) ? c.securityContext.runAsNonRoot : variables.podNonRoot) &&
+          has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation &&
+          has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) && 'ALL' in c.securityContext.capabilities.drop)
+        && (!has(object.spec.initContainers) || object.spec.initContainers.all(c, has(c.securityContext) &&
+          (has(c.securityContext.runAsNonRoot) ? c.securityContext.runAsNonRoot : variables.podNonRoot) &&
+          has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation &&
+          has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) && 'ALL' in c.securityContext.capabilities.drop))
+        && (!has(object.spec.ephemeralContainers) || object.spec.ephemeralContainers.all(c, has(c.securityContext) &&
+          (has(c.securityContext.runAsNonRoot) ? c.securityContext.runAsNonRoot : variables.podNonRoot) &&
+          has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation &&
+          has(c.securityContext.capabilities) && has(c.securityContext.capabilities.drop) && 'ALL' in c.securityContext.capabilities.drop))
+  validations:
+    - expression: "(has(object.spec.hostUsers) && !object.spec.hostUsers) || variables.restricted"
+      message: "a pod that may run as root needs hostUsers: false (service.rootImage)"
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: yon-root-images
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  policyName: yon-root-images
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - { key: yon.dev/root-images, operator: Exists }

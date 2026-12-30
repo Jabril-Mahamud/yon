@@ -459,6 +459,22 @@ for a in services project-services; do
   check "$a: the service's own runAsUser wins over the 65532 default" \
     '[.[] | select(.kind == "Deployment") | .spec.template.spec.securityContext.runAsUser] == [1000]'
 done
+# An image that starts as root: only mapped to an ordinary user, and only where the project says so
+sed 's/^  name: app$/&\n  rootImage: true/; /runAsUser/d' "$TMP/app.yaml" > "$TMP/root.yaml"
+OUT=$(render project-services yon-service "$TMP/root.yaml")
+check "rootImage: every pod gets its own user namespace, no escalation, and may be root" \
+  '[.[] | (.spec.template.spec // .spec.jobTemplate.spec.template.spec // empty) | .hostUsers == false and .securityContext == {"seccompProfile": {"type": "RuntimeDefault"}} and ([(.containers + (.initContainers // []))[].securityContext] | all(. == {"allowPrivilegeEscalation": false}))] | length == 2 and all'
+OUT=$(render services yon-service "$TMP/root.yaml")
+ROOTNS='.[] | select(.kind == "Namespace") | .metadata.labels | [.["pod-security.kubernetes.io/enforce"], .["yon.dev/root-images"]]'
+check "rootImage: a platform service's own namespace is baseline, under the root-images rule" "$ROOTNS == [\"baseline\", \"true\"]"
+sed 's/^  name: shop$/&\n  rootImages: true/' "$TMP/project.yaml" > "$TMP/rootproject.yaml"
+OUT=$(render projects yon-project "$TMP/rootproject.yaml")
+check "rootImages: the project's namespace is baseline, under the root-images rule" "$ROOTNS == [\"baseline\", \"true\"]"
+OUT=$(yq -s -c . clusters/server/addons/root-images.yaml)
+check "root-images rule: denies, fails closed, and covers namespaces with that label" \
+  '(.[0].spec.failurePolicy == "Fail") and .[1].spec.validationActions == ["Deny"] and .[1].spec.matchResources.namespaceSelector.matchExpressions == [{"key": "yon.dev/root-images", "operator": "Exists"}]'
+OUT=$(helm template x charts/yon-service -f "$TMP/root.yaml" | yq -s -c '[.[] | select(. != null)]')
+check "rootImage changes nothing on Kind and the homelab" '[.. | objects | select(has("hostUsers"))] == []'
 OUT=$(helm template x charts/yon-service -f "$TMP/app.yaml" | yq -s -c '[.[] | select(. != null)]')
 check "Kind and the homelab (podSecurity unset) get only the service's own securityContext" \
   '[.. | objects | select(has("image") and has("securityContext"))] == [] and ([.[] | (.spec.template.spec // .spec.jobTemplate.spec.template.spec // empty) | .securityContext] == [{"runAsUser": 1000}, {"runAsUser": 1000}])'

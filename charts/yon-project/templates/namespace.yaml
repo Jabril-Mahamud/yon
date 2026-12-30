@@ -31,5 +31,11 @@ metadata:
     yon.dev/privileged: "true"
     {{- end }}
     {{- with .Values.podSecurity }}
+    {{- if and (eq . "restricted") $t.rootImages }}
+    # Images that start as root: clusters/server/addons/root-images.yaml makes up the difference
+    pod-security.kubernetes.io/enforce: baseline
+    yon.dev/root-images: "true"
+    {{- else }}
     pod-security.kubernetes.io/enforce: {{ . }}
+    {{- end }}
     {{- end }}
