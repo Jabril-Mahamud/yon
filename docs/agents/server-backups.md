@@ -71,6 +71,7 @@ spec:
   method: plugin
   pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }
 EOF
+kubectl -n platform-db wait backup/yon-pg-now --for=jsonpath='{.status.phase}'=completed --timeout=30m
 ```
 
 ## Restore Postgres
@@ -78,16 +79,20 @@ EOF
 On a new server after `yon up --target server` (same `yon-backup-s3` Secret), or on
 the old one. ArgoCD's fresh `yon-pg` tries to archive into the old archive and
 barman refuses (`Expected empty archive`), so the backups stay untouched.
-Commands run from a checkout of this repo, with `yq` the jq wrapper `tests/` use.
+What the last few minutes before the loss wrote is gone: WAL leaves the server
+every 5 minutes. Commands run from a checkout of this repo, with `yq` the jq wrapper `tests/` use.
 
 ```sh
 # 1. The restored cluster archives under a new name (barman never writes into a non-empty archive).
 #    OLD is the SERVER_NAME the backups were taken under (unset = yon-pg).
-OLD=yon-pg NEW=yon-pg-$(date +%Y%m%d)
+OLD=yon-pg NEW=yon-pg-$(date +%Y%m%d%H%M)
 kubectl -n platform-db patch secret yon-backup-s3 --type merge -p "{\"stringData\":{\"SERVER_NAME\":\"$NEW\"}}"
 # 2. Stop the root app re-creating an empty yon-pg mid-restore
 kubectl -n argocd patch application root --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}'
 kubectl -n platform-db delete cluster yon-pg --wait
+#    Its pod would hang for 30 minutes: the account it signs off with went with the cluster.
+#    Nothing in this database is kept.
+kubectl -n platform-db delete pod yon-pg-1 --grace-period=0 --force
 # 3. The git manifest plus a recovery bootstrap from the bucket (latest point; for a
 #    point in time add  | .spec.bootstrap.recovery.recoveryTarget = {targetTime: "2026-12-18 10:00:00+00"})
 yq -y --arg old "$OLD" --arg new "$NEW" '
@@ -96,22 +101,32 @@ yq -y --arg old "$OLD" --arg new "$NEW" '
   | .spec.plugins = [{name: "barman-cloud.cloudnative-pg.io", isWALArchiver: true, parameters: {barmanObjectName: "yon-pg-backups", serverName: $new}}]' \
   addons/infra/cnpg-cluster.yaml | kubectl apply --server-side --field-manager=yon-restore -f -
 kubectl -n platform-db wait --for=condition=Ready cluster/yon-pg --timeout=30m
-# 4. Auto-sync back on: yon up re-applies the server roots (clusters/server.yaml, filled in by kind-up)
-yon up --target server
-```
-
-Then give the restored roles the passwords this server's apps use. The backup
-holds the old server's, and the new one made its own:
-
-```sh
+# 4. Give the restored roles the passwords this server's apps use: the backup holds
+#    the old server's. "Role does not exist" is an app newer than the backup:
+#    Crossplane makes its database again, empty, within 10 minutes.
 kubectl -n crossplane-system get secrets -o json | jq -r '.items[] | select(.metadata.name | endswith("-role"))
   | .data | map_values(@base64d) | "ALTER ROLE \"\(.username)\" PASSWORD '"'\\(.password)'"';"' \
   | kubectl -n platform-db exec -i yon-pg-1 -c postgres -- psql -q
+# 5. Keycloak held connections to the old database, and yon up waits for it
+kubectl -n keycloak rollout restart deploy && kubectl -n keycloak rollout status deploy --timeout=10m
+# 6. Auto-sync back on: yon up re-applies the server roots (clusters/server.yaml, filled in by kind-up)
+yon up --target server
+# 7. Under the new name there is no base backup yet, and no restore without one
+kubectl -n platform-db create -f - <<'EOF'
+apiVersion: postgresql.cnpg.io/v1
+kind: Backup
+metadata: { generateName: yon-pg-restored-, namespace: platform-db }
+spec:
+  cluster: { name: yon-pg }
+  method: plugin
+  pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }
+EOF
+kubectl -n platform-db get backups -w   # until it says completed
 ```
 
-The superuser password follows the cluster's `yon-pg-superuser` Secret, not the
-backup, so a new server's `yon up` password works. Restart Keycloak and apps that
-held connections: `kubectl -n keycloak rollout restart deploy`.
+An app that doesn't reconnect by itself needs a restart too. The superuser password
+follows the cluster's `yon-pg-superuser` Secret, not the backup, so a new server's
+`yon up` password works.
 
 ## Restore app images
 
