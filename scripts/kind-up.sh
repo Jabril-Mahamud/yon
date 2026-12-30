@@ -393,7 +393,11 @@ EOF
   BACKUP=$YON_HOME/backup-s3
   if [ -s "$BACKUP/ENDPOINT" ] && [ -s "$BACKUP/BUCKET" ] && [ -s "$BACKUP/ACCESS_KEY_ID" ] &&
      [ -s "$BACKUP/ACCESS_SECRET_KEY" ] && [ -s "$BACKUP/GPG_PUBLIC_KEY" ]; then
-    kubectl -n platform-db create secret generic yon-backup-s3 --from-file="$BACKUP" --dry-run=client -o yaml | apply_secret
+    # platform-db: the databases and secrets. yon-system: the app images
+    kubectl create namespace yon-system --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    for NS in platform-db yon-system; do
+      kubectl -n "$NS" create secret generic yon-backup-s3 --from-file="$BACKUP" --dry-run=client -o yaml | apply_secret
+    done
   elif ! kubectl -n platform-db get secret yon-backup-s3 >/dev/null 2>&1; then
     BACKUP_OFF=1
   fi
@@ -564,7 +568,7 @@ if [ -n "${BACKUP_OFF:-}" ]; then
   cat >&2 <<EOF
 
 WARNING: backups are OFF. Nothing on this server is copied off it: losing it loses
-Keycloak, every app database and every yon secret. Put ENDPOINT, BUCKET,
+Keycloak, every app database, every yon secret and every app image. Put ENDPOINT, BUCKET,
 ACCESS_KEY_ID, ACCESS_SECRET_KEY and GPG_PUBLIC_KEY files in $YON_HOME/backup-s3/
 (docs/agents/server-backups.md), then rerun yon up.
 EOF

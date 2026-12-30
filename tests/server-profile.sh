@@ -378,7 +378,7 @@ check "builds reach DNS, the registry and public web ports, nothing private" \
 check "the root leaves buildkitd to the overlay" '.spec.source.directory.exclude | test("yon-system/buildkit.yaml")' "$ROOT"
 
 # Backups from $YON_HOME files
-for re in 'create secret generic yon-backup-s3 --from-file="$BACKUP"' 'WARNING: backups are OFF'; do
+for re in 'for NS in platform-db yon-system' 'create secret generic yon-backup-s3 --from-file="$BACKUP"' 'WARNING: backups are OFF'; do
   if grep -qF -- "$re" scripts/kind-up.sh; then echo "ok   kind-up on a server: $re"; else echo "FAIL kind-up on a server: $re"; FAILED=1; fi
 done
 

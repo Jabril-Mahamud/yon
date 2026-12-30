@@ -8,8 +8,11 @@ the same, if it runs on another machine).
 |---|---|---|
 | `yon-pg` (Keycloak and every app DB) | barman-cloud plugin: WAL streamed continuously, base backup nightly 03:00 UTC, 30-day retention | `<SERVER_NAME>/` (default `yon-pg/`) |
 | `yon-secrets` (every `yon secret set` source) | CronJob 03:30 UTC, gpg-encrypted to the operator's key | `secrets/yon-secrets-<date>.yaml.gpg` |
+| App images (`yon-registry`) | CronJob 03:45 UTC, new layers only; images the nightly clean-up deleted go here too | `registry/` |
 
-Manifests: `clusters/server/addons/backups-postgres.yaml`, `backups-secrets.yaml`.
+Each server needs a bucket of its own. The images aren't encrypted by YON, and neither are the databases: keep the bucket private.
+
+Manifests: `clusters/server/addons/backups-postgres.yaml`, `backups-secrets.yaml`, `backups-images.yaml`.
 Everything else is git (ArgoCD rebuilds it). PVCs (`project.volumes`) are not
 backed up yet: a fresh server runs only YON's own platform.
 
@@ -97,9 +100,32 @@ kubectl -n platform-db wait --for=condition=Ready cluster/yon-pg --timeout=30m
 yon up --target server
 ```
 
+Then give the restored roles the passwords this server's apps use. The backup
+holds the old server's, and the new one made its own:
+
+```sh
+kubectl -n crossplane-system get secrets -o json | jq -r '.items[] | select(.metadata.name | endswith("-role"))
+  | .data | map_values(@base64d) | "ALTER ROLE \"\(.username)\" PASSWORD '"'\\(.password)'"';"' \
+  | kubectl -n platform-db exec -i yon-pg-1 -c postgres -- psql -q
+```
+
 The superuser password follows the cluster's `yon-pg-superuser` Secret, not the
 backup, so a new server's `yon up` password works. Restart Keycloak and apps that
 held connections: `kubectl -n keycloak rollout restart deploy`.
+
+## Restore app images
+
+On a new server, run the backup job once. It finds an empty registry beside a
+bucket that has images, so it restores them instead of backing up:
+
+```sh
+kubectl -n yon-system create job --from=cronjob/registry-backup registry-restore
+kubectl -n yon-system wait --for=condition=Complete job/registry-restore --timeout=30m
+kubectl -n yon-system logs job/registry-restore   # new registry: restored <n> files
+```
+
+Apps stuck in `ImagePullBackOff` start within five minutes. Without this step the
+nightly run does the same.
 
 ## Restore secrets
 

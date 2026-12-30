@@ -197,5 +197,4 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 - Backups: whether app DB passwords match after a restore onto a new server is untested; turning backups on restarts yon-pg once.
 - Apps deploy from the UI only, from GitHub repos, and a login needs an edit by hand ([Deploying apps](#deploying-apps)).
 - On the first `yon up`, the YON UI comes up some minutes after it ends: ArgoCD has been retrying since before its login secret existed. It recovers by itself.
-- App images exist only in the server's own registry, and backups don't include them. A server rebuilt from git brings every app's settings back, but an app deployed from the UI stays in `ImagePullBackOff` until it's deployed again.
 - A git server whose certificate a private CA signed: neither ArgoCD nor the UI's deploy Jobs trust it. For ArgoCD, add the CA to `argocd-tls-certs-cm` by hand (key: the git host's name); `yon up` itself needs it in the workstation's trust store.
