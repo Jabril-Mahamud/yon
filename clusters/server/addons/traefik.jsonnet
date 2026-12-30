@@ -22,7 +22,12 @@ local server = import 'server.libsonnet';
         chart: 'traefik',
         targetRevision: '43.4.0',
         helm: { valuesObject: {
-          global: { checkNewVersion: false, sendAnonymousUsage: false },
+          global: {
+            checkNewVersion: false,
+            sendAnonymousUsage: false,
+            // X_Forwarded_User reads as X-Forwarded-User to many backends: drop it, as nginx does
+            aliasHeadersStrategy: 'delete',
+          },
           providers: {
             kubernetesCRD: { enabled: false },
             kubernetesIngress: { enabled: false },

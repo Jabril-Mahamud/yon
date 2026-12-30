@@ -88,8 +88,8 @@ check "keycloak: /admin and /realms/master allowlisted to admin-cidrs" \
   "$KC | select(.metadata.name == \"keycloak-admin\") | [.spec.rules[].http.paths[].path] == [\"/admin\", \"/realms/master\"] and .metadata.annotations[\"nginx.ingress.kubernetes.io/whitelist-source-range\"] == \"$CIDRS\" and (.metadata.annotations | has(\"cert-manager.io/cluster-issuer\") | not)"
 check "keycloak: no other path on its host" "[$KC | .spec.rules[].http.paths[].path] | length == 4"
 TR='.[] | select(.metadata.name == "traefik") | .spec.source.helm.valuesObject'
-check "traefik: client IPs reach the allowlist (host network, trusts no forwarded headers or PROXY protocol)" \
-  "$TR | .hostNetwork == true and ([.ports[] | has(\"forwardedHeaders\") or has(\"proxyProtocol\")] | any | not)"
+check "traefik: client IPs reach the allowlist (host network, trusts no forwarded headers, look-alikes or PROXY protocol)" \
+  "$TR | .hostNetwork == true and .global.aliasHeadersStrategy == \"delete\" and ([.ports[] | has(\"forwardedHeaders\") or has(\"proxyProtocol\")] | any | not)"
 UI_REF=localhost:5001/yon-ui:v9.8.7
 check "yon-ui: deploy Jobs get YON_TARGET=server, the domain, platform and site" \
   '.[] | select(.metadata.name == "yon-ui") | .spec.sources[0].helm.valuesObject.service.deployment.containers.api.env | from_entries | .YON_TARGET == "server" and .YON_DOMAIN == "acme.example" and .YON_PLATFORM == "acme" and .YON_SITE == "'$SITE'"'
