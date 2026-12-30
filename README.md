@@ -23,7 +23,7 @@ A personal project, developed in the open.
 
 - **Kind sandbox** (your machine): the place to try it. Follow the quick start.
 - **[k3s](docs/k3s.md)** (an always-on machine at home): in daily use by the author.
-- **[Server](clusters/server/README.md)** (a business's own YON on one Ubuntu machine: [in the cloud](clusters/server/README.md#in-the-cloud), [on-prem](clusters/server/README.md#on-your-own-server) or [both](clusters/server/README.md#both-hybrid)): cloud and on-prem were each rehearsed locally, running both at once only tested statically. Never run on a real machine, needs a release after v0.2.0, and **not ready for the internet**.
+- **[Server](clusters/server/README.md)** (a business's own YON on one Ubuntu machine: [in the cloud](clusters/server/README.md#in-the-cloud), [on-prem](clusters/server/README.md#on-your-own-server) or [both](clusters/server/README.md#both-hybrid)): two sites of one business were each rehearsed locally, one at a time. Never run on a real machine, and **not ready for the internet** yet.
 - ingress-nginx, which routes traffic on Kind and k3s, is archived upstream and gets no more fixes. Servers run Traefik instead.
 
 ## Quick start

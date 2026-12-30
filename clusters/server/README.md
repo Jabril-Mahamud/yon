@@ -106,7 +106,7 @@ Two servers, one `repo`. Each is a complete YON of its own: its own Keycloak, da
 
 To upgrade, check out the newer tag in your YON checkout and run `yon up --target server`. `YON_RELEASE=<tag or commit>` overrides the file for a rehearsal.
 
-**v0.2.0, the tag in the file today, is older than this profile and doesn't contain it**, so a server can't come up from it. The next release has to be cut with `release` already set to its own tag.
+v0.3.0 is the first release a server can run. Cut each release with this file set to its own tag.
 
 ## Logins
 
