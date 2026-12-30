@@ -216,6 +216,7 @@ printf '#!/bin/sh\necho 0\n' > "$H/bin/id"
 printf '#!/bin/sh\necho "echo ran $* >> %s/installed"\n' "$H" > "$H/bin/curl"
 printf '#!/bin/sh\necho "$*" >> %s/tailscale\n[ "$1" != ip ] || echo 100.64.0.9\n' "$H" > "$H/bin/tailscale"
 printf '#!/bin/sh\necho "$*" >> %s/apt\n' "$H" > "$H/bin/apt-get"
+printf '#!/bin/sh\necho "$*" >> %s/systemctl\n' "$H" > "$H/bin/systemctl"
 chmod +x "$H"/bin/*
 # The caller's own settings must not leak in
 unset YON_DOMAIN YON_PLATFORM YON_SITE YON_ISSUER YON_ACME_EMAIL YON_ADMIN_SSH YON_ADMIN_CIDRS YON_RELEASE YON_VM YON_TS_AUTHKEY YON_REPO_URL CLIENTS
@@ -251,7 +252,7 @@ for P in cloud onprem; do
   check "audit: secrets and shells logged before any reads are dropped" \
     '(.rules | map(.level == "Metadata" and ([.resources[]?.resources[]?] | contains(["secrets", "pods/exec"]))) | index(true)) < (.rules | map(.level == "None" and .verbs != null) | index(true)) and .rules[-1] == {level: "Metadata"}' "$AUDIT"
   ok "security updates: installed, nightly, with a reboot when one needs it" eval \
-    'grep -q "install .*unattended-upgrades" "$H/apt" && grep -q "Unattended-Upgrade \"1\"" "$H/$P/etc/52yon-unattended-upgrades" && grep -q "Automatic-Reboot \"true\"" "$H/$P/etc/52yon-unattended-upgrades"'
+    'grep -q "install .*unattended-upgrades" "$H/apt" && grep -q "enable --now .*apt-daily-upgrade.timer" "$H/systemctl" && grep -q "Unattended-Upgrade \"1\"" "$H/$P/etc/52yon-unattended-upgrades" && grep -q "Automatic-Reboot \"true\"" "$H/$P/etc/52yon-unattended-upgrades"'
   REGISTRIES=$(yq . "$H/$P/etc/registries.yaml")
   touch "$H/k3s-up"
   if [ $P = cloud ]; then

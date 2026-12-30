@@ -104,4 +104,6 @@ APT::Periodic::Unattended-Upgrade "1";
 Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "06:30";
 APTCONF
+# On by default, except on some minimal images
+systemctl enable --now apt-daily.timer apt-daily-upgrade.timer
 curl -sfL https://get.k3s.io | sh -
