@@ -24,7 +24,7 @@ A personal project, developed in the open.
 - **Kind sandbox** (your machine): the place to try it. Follow the quick start.
 - **[k3s](docs/k3s.md)** (an always-on machine at home): in daily use by the author.
 - **[Server](clusters/server/README.md)** (a business's own YON on one Ubuntu machine: [in the cloud](clusters/server/README.md#in-the-cloud), [on-prem](clusters/server/README.md#on-your-own-server) or [both](clusters/server/README.md#both-hybrid)): cloud and on-prem were each rehearsed locally, running both at once only tested statically. Never run on a real machine, needs a release after v0.2.0, and **not ready for the internet**.
-- ingress-nginx, which routes all traffic, is archived upstream and gets no more fixes. It has to be replaced before a server faces the internet.
+- ingress-nginx, which routes traffic on Kind and k3s, is archived upstream and gets no more fixes. Servers run Traefik instead.
 
 ## Quick start
 
@@ -170,7 +170,7 @@ Project services live in `platforms/<platform>/projects/<project>/services/<svc>
 - **CloudNativePG**: in-cluster Postgres
 - **cert-manager**: TLS for every Ingress from the local CA, or Let's Encrypt on a server
 - **ExternalSecrets** + **Reloader**: secrets, with restarts on change
-- **ingress-nginx**: routing
+- **ingress-nginx** (Traefik on a server): routing
 - **kube-prometheus-stack**: metrics + dashboards
 - **Loki** + **Alloy**: log aggregation
 - **Tempo**: distributed tracing (apps get `OTEL_*` env injected)

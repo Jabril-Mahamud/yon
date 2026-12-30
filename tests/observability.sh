@@ -130,7 +130,7 @@ check "platform rules: alloy dropping logs and loki receiving none alert" \
 check "platform rules: counter alerts also fire on a counter's first appearance" \
   '[.spec.groups[].rules[] | select(.alert == "ProjectGuardDenied" or .alert == "ArgoAppSyncFailed") | .expr | test("unless") and test("offset 15m")] | length == 2 and all' "$RULES"
 check "platform rules: argocd, cert-manager, external-secrets, crossplane, cnpg, coredns, ingress" \
-  '[.spec.groups[].rules[].alert] | contains(["ArgoAppOutOfSync", "ArgoAppUnhealthy", "CertificateNotReady", "ExternalSecretNotReady", "CrossplaneResourceNotReady", "PostgresDown", "CoreDNSDown", "IngressNginxDown"])' "$RULES"
+  '[.spec.groups[].rules[].alert] | contains(["ArgoAppOutOfSync", "ArgoAppUnhealthy", "CertificateNotReady", "ExternalSecretNotReady", "CrossplaneResourceNotReady", "PostgresDown", "CoreDNSDown", "IngressDown"])' "$RULES"
 check "platform rules: OOMKilled, image pull and config errors, stuck Pending, CronJobs without a success" \
   '[.spec.groups[].rules[].alert] | contains(["ContainerOOMKilled", "ContainerCannotStart", "PodStuckPending", "CronJobNoRecentSuccess"])' "$RULES"
 # 2026-12-09: three nightly jobs failed once each and posted KubeJobFailed plus

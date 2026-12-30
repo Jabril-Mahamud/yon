@@ -152,7 +152,7 @@ Old app images are cleaned nightly: the newest 5 tags per app and everything in 
 
 ## Status
 
-**Never run on a real machine, cloud or on-prem, and not ready for the internet:** ingress-nginx is archived upstream.
+**Never run on a real machine, cloud or on-prem, and not ready for the internet yet.**
 
 **Rehearsed** on 2026-12-18, before this profile was split from the cloud-only one it replaces (`rancher/k3s` v1.37.4 in Docker at 4 CPUs and 10 GB; domain `172.29.0.10.nip.io`, issuer `letsencrypt-staging`; no Tailscale):
 - `yon up` ran to the end, with the kubeconfig fetched through an `ssh` stand-in;

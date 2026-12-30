@@ -1,4 +1,4 @@
-// Let's Encrypt for a server's public hosts, HTTP-01 through ingress-nginx (its
+// Let's Encrypt for a server's public hosts, HTTP-01 through Traefik (its
 // port 80 must be open to the internet). Ingresses use server.clusterIssuer:
 // letsencrypt-staging for a first bring-up (untrusted certs, no rate limits),
 // then letsencrypt. None with yon-ca: addons/cert-manager-issuer.yaml has it.

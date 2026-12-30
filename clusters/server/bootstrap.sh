@@ -34,8 +34,8 @@ mirrors:
     endpoint:
       - "http://10.43.200.1:5000"
 YAML
-# k3s reads this itself. No traefik or servicelb: ingress-nginx runs on the host
-# network. The same claims and oidc: prefixes as kind-up's Step 3 for Kind and k3s.
+# k3s reads this itself. No traefik or servicelb of its own: YON's Traefik runs on
+# the host network. The same claims and oidc: prefixes as kind-up's Step 3 for Kind and k3s.
 cat > "$CONF/config.yaml" <<YAML
 # Written by YON (clusters/server/bootstrap.sh)
 disable: [traefik, servicelb]

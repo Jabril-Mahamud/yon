@@ -170,13 +170,16 @@ spec:
           annotations:
             summary: '{{ $value | humanizePercentage }} of DNS answers are SERVFAIL (upstream resolver or a rewrite broken).'
             description: Loki {namespace="kube-system", container="coredns"} |~ "SERVFAIL|error"
-        - alert: IngressNginxDown
-          expr: absent(up{job="ingress-nginx-controller-metrics"} == 1)
+        - alert: IngressDown
+          # A server runs Traefik instead (clusters/server/addons/traefik.jsonnet)
+          expr: |
+            absent(up{job="ingress-nginx-controller-metrics"} == 1)
+            and on () absent(kube_deployment_status_replicas_available{namespace="traefik", deployment="traefik"} > 0)
           for: 5m
           labels: { severity: critical }
           annotations:
-            summary: ingress-nginx is not up; every *.home and *.yon.localhost host is unreachable.
-            description: kubectl -n ingress-nginx logs deploy/ingress-nginx-controller --previous
+            summary: The ingress is not up; every app and login page is unreachable.
+            description: kubectl -n ingress-nginx logs deploy/ingress-nginx-controller --previous (on a server, -n traefik logs deploy/traefik)
 
     # The shapes every workload fails in, so a project only adds what is its own.
     - name: yon.workloads

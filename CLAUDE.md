@@ -21,7 +21,7 @@ Full list in `GLOSSARY.md`; decision in `docs/adr/0001-platform-model.md`.
 clusters/kind.yaml            ← root app (tracks main), applied by kind-up.sh
 clusters/server.yaml          ← server roots (one business's machine, yon up --target server): addons/ minus Kind's hosts, plus clusters/server/addons/
 clusters/server/release       ← the one tag of this repo a server runs: charts, addons and the UI image. Cut each release with this file set to its own tag
-clusters/server/addons/       ← server overlay: .jsonnet rewrite shared addons for the server's settings (domain, platform, site, issuer, admin-cidrs, release: extVars from kind-up), ingress-nginx on the host network, in-cluster registry, yon-ui (built by a Job on its buildkitd; deploy Jobs get YON_TARGET=server), enforced hardening (Pod Security restricted, restrictEgress, no guard grants).
+clusters/server/addons/       ← server overlay: .jsonnet rewrite shared addons for the server's settings (domain, platform, site, issuer, admin-cidrs, release: extVars from kind-up), Traefik on the host network in place of ingress-nginx (same class and annotations), in-cluster registry, yon-ui (built by a Job on its buildkitd; deploy Jobs get YON_TARGET=server), enforced hardening (Pod Security restricted, restrictEgress, no guard grants).
 clusters/server/README.md     ← the guide: cloud, on-prem, both. kind-up fills in clusters/server/bootstrap.sh (k3s with registry mirror and apiserver OIDC, Tailscale unless admin-ssh is set) and fetches the kubeconfig over SSH as context server
 addons/                       ← one ArgoCD Application per addon, sync-waved
   services.yaml               ← ApplicationSet: platforms/sandbox/services/* → charts/yon-service

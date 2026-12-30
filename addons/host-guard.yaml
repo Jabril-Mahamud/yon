@@ -14,8 +14,8 @@
 # first label (acme on acme.com) may serve the bare domain; grant the bare
 # domain to a namespace to reserve it. Hosts already served when another
 # namespace claims them stay until their Ingress changes.
-# shortcut: nginx Ingress only. Traefik's IngressRoute and Gateway API routes
-# need the same rule before their CRDs are installed.
+# shortcut: Ingress only. Traefik's IngressRoute and Gateway API routes need the
+# same rule before their providers are turned on (clusters/server/addons/traefik.jsonnet).
 # Bindings as in project-guard.yaml. Needs k8s >= 1.30.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy

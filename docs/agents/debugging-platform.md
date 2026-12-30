@@ -115,7 +115,7 @@ names the query to run next.
 | ProjectGuardDenied | yon-project-guard refused a pod; details only in the events stream |
 | CertificateNotReady, CertificateExpiringSoon, ExternalSecretNotReady, CrossplaneResourceNotReady | the named controller's object isn't converging |
 | PostgresDown | yon-pg (Keycloak and every service DB) |
-| CoreDNSDown, CoreDNSServfails, IngressNginxDown | cluster DNS / front door |
+| CoreDNSDown, CoreDNSServfails, IngressDown | cluster DNS / front door |
 | ContainerOOMKilled, ContainerCannotStart, PodStuckPending, CronJobNoRecentSuccess | generic workload failures, any namespace |
 
 If nothing was delivered, check Alertmanager's log for `Notify attempt failed`

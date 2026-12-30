@@ -1,9 +1,9 @@
 // keycloak.<domain> as two Ingresses on one host. The public one serves only
 // the yon realm and the login theme's files. The admin console (/admin) and
 // the master realm answer only the admin-cidrs setting (kind-up.sh's default:
-// Tailscale's 100.64.0.0/10 and fd7a:115c:a1e0::/48, and loopback). The allowlist sees real client IPs: ingress-nginx runs on the host
-// network here (ingress-nginx.jsonnet), so kube-proxy never SNATs, and it
-// trusts no X-Forwarded-For (use-forwarded-headers stays off). Over
+// Tailscale's 100.64.0.0/10 and fd7a:115c:a1e0::/48, and loopback). The allowlist sees real client IPs: Traefik runs on the host
+// network (traefik.jsonnet), so kube-proxy never SNATs, and it trusts no
+// X-Forwarded-For. Over
 // Tailscale, admins pin the name to the server's tailnet IP (clusters/server/README.md).
 local server = import 'server.libsonnet';
 local kind = server.docs(importstr '../../../addons/keycloak/ingress.yaml')[0];

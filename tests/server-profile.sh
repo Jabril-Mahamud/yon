@@ -87,8 +87,9 @@ check "keycloak: the public Ingress serves only the yon realm and /resources, no
 check "keycloak: /admin and /realms/master allowlisted to admin-cidrs" \
   "$KC | select(.metadata.name == \"keycloak-admin\") | [.spec.rules[].http.paths[].path] == [\"/admin\", \"/realms/master\"] and .metadata.annotations[\"nginx.ingress.kubernetes.io/whitelist-source-range\"] == \"$CIDRS\" and (.metadata.annotations | has(\"cert-manager.io/cluster-issuer\") | not)"
 check "keycloak: no other path on its host" "[$KC | .spec.rules[].http.paths[].path] | length == 4"
-check "ingress-nginx: client IPs reach the allowlist (host network, no forwarded headers or PROXY protocol)" \
-  '.[] | select(.metadata.name == "ingress-nginx") | .spec.source.helm.valuesObject.controller | .hostNetwork == true and ((.config // {}) | (."use-forwarded-headers" // "false") == "false" and (."use-proxy-protocol" // "false") == "false")'
+TR='.[] | select(.metadata.name == "traefik") | .spec.source.helm.valuesObject'
+check "traefik: client IPs reach the allowlist (host network, trusts no forwarded headers or PROXY protocol)" \
+  "$TR | .hostNetwork == true and ([.ports[] | has(\"forwardedHeaders\") or has(\"proxyProtocol\")] | any | not)"
 UI_REF=localhost:5001/yon-ui:v9.8.7
 check "yon-ui: deploy Jobs get YON_TARGET=server, the domain, platform and site" \
   '.[] | select(.metadata.name == "yon-ui") | .spec.sources[0].helm.valuesObject.service.deployment.containers.api.env | from_entries | .YON_TARGET == "server" and .YON_DOMAIN == "acme.example" and .YON_PLATFORM == "acme" and .YON_SITE == "'$SITE'"'
@@ -157,8 +158,11 @@ check "no client allows the password grant" 'all(.clients[]; .directAccessGrants
 check "realm has the kubernetes client: public, browser login on localhost, groups claim" \
   '.clients[] | select(.clientId == "kubernetes") | .publicClient and .standardFlowEnabled and (.redirectUris | index("http://localhost:8000/*")) and ([.protocolMappers[] | select(.config["claim.name"] == "groups")] | length == 1)' "$REALM"
 check "clients redirect to the domain only" '[.clients[].redirectUris[]] | all(test("^https://[a-z]+\\.acme\\.example/|^http://localhost:"))' "$REALM"
-check "ingress-nginx: Kind's chart on the host network, no host ports, node pinning or LoadBalancer" \
-  ". as \$a | $(yq -c .spec.source addons/ingress-nginx.yaml) as \$k | \$a[] | select(.metadata.name == \"ingress-nginx\") | .spec.source | .chart == \$k.chart and .targetRevision == \$k.targetRevision and (.helm.valuesObject.controller | .hostNetwork == true and .dnsPolicy == \"ClusterFirstWithHostNet\" and .service.type == \"ClusterIP\" and .extraArgs == {\"publish-status-address\": \"acme.example\"} and (has(\"hostPort\") or has(\"nodeSelector\") | not))"
+check "one ingress: Traefik as class nginx, naming the domain; ingress-nginx is gone" \
+  "([.[] | select(.metadata.name == \"ingress-nginx\")] == []) and ($TR | .ingressClass.name == \"nginx\" and .hostNetwork and (.providers.kubernetesIngressNGINX | .enabled and .ingressClassByName and .publishStatusAddress == \"acme.example\"))"
+check "traefik: reads Ingresses only (host-guard sees no other route), no ExternalName, health check on loopback" \
+  "$TR | (.providers | .kubernetesCRD.enabled == false and .kubernetesIngress.enabled == false and .kubernetesIngressNGINX.disableSvcExternalName and (has(\"kubernetesGateway\") | not)) and .ports.traefik.hostIP == \"127.0.0.1\" and .api.dashboard == false"
+check "traefik: root only to bind 80 and 443" "$TR | .securityContext.capabilities == {\"drop\": [\"ALL\"], \"add\": [\"NET_BIND_SERVICE\"]}"
 done
 W=''
 
