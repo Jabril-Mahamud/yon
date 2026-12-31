@@ -7,6 +7,7 @@ import { Layout } from "./layout";
 import { Services } from "./services";
 import { Deploys, PlatformPage, Platforms, ProjectPage } from "./pages";
 import { DeployPage } from "./deploy";
+import { Schedules } from "./schedules";
 import "./styles.css";
 
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
@@ -35,8 +36,9 @@ const services = createRoute({
 });
 const deploys = createRoute({ getParentRoute: () => root, path: "/deploys", component: Deploys });
 const deploy = createRoute({ getParentRoute: () => root, path: "/deploys/$id", component: DeployPage });
+const schedules = createRoute({ getParentRoute: () => root, path: "/schedules", component: Schedules });
 
-export const router = createRouter({ routeTree: root.addChildren([platforms, platform, project, services, deploys, deploy]) });
+export const router = createRouter({ routeTree: root.addChildren([platforms, platform, project, services, deploys, deploy, schedules]) });
 
 declare module "@tanstack/react-router" {
   interface Register {

@@ -33,6 +33,17 @@ export type Deploy = {
   started?: string;
   finished?: string;
 };
+export type Schedule = {
+  name: string;
+  namespace: string;
+  platform: string;
+  project: string;
+  cron: string;
+  timeZone?: string;
+  status: "Failed" | "Running" | "Waiting" | "Suspended" | "Succeeded";
+  lastRun?: string;
+  lastSuccess?: string;
+};
 /** Two projects can each have a "web": match the project too. Platform services' deploys carry none. */
 export const isDeployOf = (d: Deploy, s: Service) => d.service === s.name && (!d.project || d.project === s.project);
 export type DeployRequest = {
