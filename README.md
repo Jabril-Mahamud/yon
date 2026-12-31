@@ -8,14 +8,7 @@ Paste a repo link (CLI or UI), or let it scaffold one: it builds, ships, routes,
 
 ![The services page of a fresh sandbox: each app with its health, project and environment](docs/images/services.png)
 
-```mermaid
-flowchart LR
-  dev["yon add / yon new / UI"] -->|build + push image| reg["registry"]
-  dev -->|commit service.yaml| git["git: main branch"]
-  git --> argo["ArgoCD"]
-  argo -->|charts/yon-service| app["Deployment, Ingress, TLS,<br/>Postgres claim, ExternalSecret"]
-  reg --> app
-```
+![How YON works in nine steps: yon add clones the app's repo, BuildKit builds an image and pushes it to the registry, the new tag is committed to the config repo, ArgoCD fetches Git and applies the change to Kubernetes, and the node pulls the image and starts the pod. Crossplane creates its database, External Secrets its secrets, and the ingress its address.](docs/images/how-it-works.svg)
 
 ## Status
 
