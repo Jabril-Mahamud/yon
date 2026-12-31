@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, ApiError, type Deploy, type Me, type Platform, type Project, type Status } from "./api";
+import { api, ApiError, type Deploy, type Me, type Platform, type Project, type Schedule, type Status } from "./api";
 
 export const useMe = () => useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/api/me"), refetchInterval: false });
 export const useStatus = () => useQuery({ queryKey: ["services"], queryFn: () => api<Status>("/api/services") });
 export const useDeploys = () => useQuery({ queryKey: ["deploys"], queryFn: () => api<Deploy[]>("/api/deploys") });
+export const useSchedules = () => useQuery({ queryKey: ["schedules"], queryFn: () => api<Schedule[]>("/api/schedules") });
 export const usePlatforms = () => useQuery({ queryKey: ["platforms"], queryFn: () => api<Platform[]>("/api/platforms") });
 export const usePlatform = (name: string) =>
   useQuery({ queryKey: ["platforms", name], queryFn: () => api<Platform>(`/api/platforms/${encodeURIComponent(name)}`) });

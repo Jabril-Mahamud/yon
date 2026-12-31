@@ -100,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/deploys/{id}/logs", s.deployLogs)
 	api.HandleFunc("POST /api/deploys", s.createDeploy)
 	api.HandleFunc("POST /api/projects", s.createProject)
+	api.HandleFunc("GET /api/schedules", s.schedules)
 	api.HandleFunc("GET /api/repo-needs", s.repoNeeds)
 	api.HandleFunc("GET /api/openapi.json", static("application/json", openAPIJSON))
 	api.HandleFunc("GET /api/docs", static("text/html; charset=utf-8", docsHTML))

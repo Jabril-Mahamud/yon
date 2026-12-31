@@ -120,6 +120,15 @@
         }
       }
     },
+    "/api/schedules": {
+      "get": {
+        "summary": "Scheduled jobs (CronJobs) on your platforms and how the last run ended",
+        "tags": ["schedules"],
+        "responses": {
+          "200": { "description": "Schedules", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Schedule" } } } } }
+        }
+      }
+    },
     "/api/repo-needs": {
       "get": {
         "summary": "What `yon add` would detect in a GitHub repo (compose Postgres, .env.example keys), so the deploy form can ask for the values. yon-admins or a platform member: it clones the repo",
@@ -258,6 +267,21 @@
           "platformService": { "type": "boolean", "description": "A platform service's own namespace, not a project: no quota, nothing to deploy into" },
           "peakUse": { "type": "number" },
           "flags": { "type": "array", "items": { "$ref": "#/components/schemas/Flag" } }
+        }
+      },
+      "Schedule": {
+        "type": "object",
+        "description": "One CronJob",
+        "properties": {
+          "name": { "type": "string" },
+          "namespace": { "type": "string" },
+          "platform": { "type": "string" },
+          "project": { "type": "string" },
+          "cron": { "type": "string", "description": "Cron expression, in timeZone" },
+          "timeZone": { "type": "string", "description": "Missing: the cluster's own" },
+          "status": { "type": "string", "enum": ["Failed", "Running", "Succeeded", "Suspended", "Waiting"], "description": "Waiting: no run yet" },
+          "lastRun": { "type": "string", "format": "date-time", "description": "Last scheduled start; runs by hand don't count" },
+          "lastSuccess": { "type": "string", "format": "date-time" }
         }
       },
       "Deploy": {

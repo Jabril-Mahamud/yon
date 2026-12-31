@@ -17,6 +17,7 @@ const nav = [
   { to: "/", label: "Platforms", icon: "M12 3 3 8l9 5 9-5-9-5zM3 13l9 5 9-5M3 18l9 5 9-5" },
   { to: "/services", label: "Services", icon: "M4 5h16v5H4zM4 14h16v5H4z" },
   { to: "/deploys", label: "Deploys", icon: "M12 19V5M5 12l7-7 7 7" },
+  { to: "/schedules", label: "Schedules", icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" },
 ] as const;
 
 const Icon = ({ d }: { d: string }) => (

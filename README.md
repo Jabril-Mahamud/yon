@@ -126,7 +126,7 @@ Rerunning `yon add` on an existing service rebuilds it; if the source moved, the
 
 ## UI
 
-`https://yon.home` on k3s (`https://yon.yon.localhost` on the Kind sandbox): every service with its environments, health, tags and URLs, and deploys from the browser. Log in with Keycloak; users see the platforms their `<platform>-viewer`, `-member` or `-admin` group gives them, members and admins deploy into their platform's projects, and `yon-admins` see and deploy everything. It's `yon serve` behind oauth2-proxy (`addons/yon-system/yon-ui/`); deploys run as Jobs in `yon-system` and need the write-scoped push token (`~/.config/yon/github-push-token`, Contents read/write, only the repo that holds your platforms: on a server the business's own) at `yon up`. Without it the UI is read-only.
+`https://yon.home` on k3s (`https://yon.yon.localhost` on the Kind sandbox): every service with its environments, health, tags and URLs, every scheduled job and how its last run went, and deploys from the browser. Log in with Keycloak; users see the platforms their `<platform>-viewer`, `-member` or `-admin` group gives them, members and admins deploy into their platform's projects, and `yon-admins` see and deploy everything. It's `yon serve` behind oauth2-proxy (`addons/yon-system/yon-ui/`); deploys run as Jobs in `yon-system` and need the write-scoped push token (`~/.config/yon/github-push-token`, Contents read/write, only the repo that holds your platforms: on a server the business's own) at `yon up`. Without it the UI is read-only.
 
 ## Platforms and projects
 

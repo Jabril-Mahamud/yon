@@ -47,6 +47,8 @@ func (f *fakeKube) kubectl(stdin []byte, args ...string) ([]byte, error) {
 			[]byte(`,{"metadata":{"name":"notes","labels":{"yon.dev/project":"notes","yon.dev/platform":"notes"}}}]`), 1), nil
 	case cmd == "get deployments,cronjobs -A -l yon.dev/group -o json":
 		return []byte(`{"items":[]}`), nil
+	case cmd == "get cronjobs -A -o json":
+		return []byte(cronJobs), nil
 	case cmd == "get resourcequotas -A -o json":
 		return []byte(`{"items":[{"metadata":{"namespace":"media"},"status":{"hard":{"pods":"20"},"used":{"pods":"19"}}}]}`), nil
 	case cmd == "-n yon-system get jobs -l yon.dev/deploy -o json":
