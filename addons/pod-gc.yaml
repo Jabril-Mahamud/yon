@@ -1,0 +1,80 @@
+# Deletes dead app pods an hour after they die. Kubernetes replaces an evicted or
+# rejected pod but keeps its record until the cluster holds 12,500 finished pods,
+# and Alloy keeps asking for its logs: about 130 junk lines a minute in Loki.
+# ReplicaSet pods only: other controllers, Jobs included, clean up their own.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pod-gc
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: pod-gc
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: pod-gc
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: pod-gc }
+subjects:
+  - { kind: ServiceAccount, name: pod-gc, namespace: yon-system }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pod-gc
+  namespace: yon-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  schedule: "27 * * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels: { app: pod-gc }
+        spec:
+          serviceAccountName: pod-gc
+          restartPolicy: Never
+          securityContext:
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: pod-gc
+              image: bitnami/kubectl@sha256:0f8dfc72d1fd8731347148ad1cb821c5053af1defea41d1500b37e5af9d61316
+              command:
+                - sh
+                - -ec
+                - |
+                  cutoff=$(date -u -d '1 hour ago' +%FT%TZ)
+                  # Ready's last change is when it died; some rejected pods have no conditions
+                  pods=$(kubectl get pods -A --field-selector=status.phase=Failed --no-headers -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,OWNER:.metadata.ownerReferences[0].kind,CREATED:.metadata.creationTimestamp,DIED:.status.conditions[?(@.type=="Ready")].lastTransitionTime')
+                  echo "$pods" | awk -v cutoff="$cutoff" '$3 == "ReplicaSet" && ($5 == "<none>" ? $4 : $5) < cutoff { print $1, $2 }' |
+                    while read -r ns pod; do kubectl -n "$ns" delete pod "$pod" --ignore-not-found --wait=false; done
+              securityContext:
+                runAsUser: 1001
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 10m, memory: 32Mi }
+                limits: { memory: 128Mi }
