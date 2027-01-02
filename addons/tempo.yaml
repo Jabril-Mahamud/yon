@@ -20,6 +20,9 @@ spec:
       # restarts. Multi-node wants object storage.
       valuesObject:
         tempo:
+          # The chart stopped at 2.9.0, which one big search can run out of memory
+          # (GHSA-p4r4-xvrq-gvmc, fixed in 2.9.2).
+          tag: 2.9.5
           # A tenant per platform, as Loki: a pod's spans carry its own (OTEL_EXPORTER_OTLP_HEADERS),
           # ingress-nginx's come through Alloy as yon's (addons/alloy.yaml). Main reads them all.
           multitenancyEnabled: true

@@ -57,6 +57,8 @@ check "tempo Application from grafana charts" \
   '.kind == "Application" and .spec.source.chart == "tempo" and .spec.source.repoURL == "https://grafana.github.io/helm-charts"' "$TEMPO"
 check "tempo pinned to a chart version" \
   '.spec.source.targetRevision | test("^[0-9]+\\.[0-9]+\\.[0-9]+$")' "$TEMPO"
+check "tempo image has the fix for GHSA-p4r4-xvrq-gvmc (2.9.2+; the chart's own is 2.9.0)" \
+  "$VALUES.tempo.tag | test(\"^2\\\\.9\\\\.([2-9]|[1-9][0-9])$\")" "$TEMPO"
 check "tempo syncs with the other backends (wave 4)" \
   '.metadata.annotations["argocd.argoproj.io/sync-wave"] == "4"' "$TEMPO"
 # 512Mi OOMKilled tempo ~23 times in 5 days (peak working set 535MB, 2026-11-30)
